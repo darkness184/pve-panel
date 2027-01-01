@@ -4,11 +4,16 @@ set -euo pipefail
 # Idempotent Linux systemd installer for pve-panel.
 # Usage: sudo ./scripts/install-systemd.sh [path-to-pve-panel-binary]
 
+if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  printf 'Usage: %s [path-to-pve-panel-binary]\n' "${0:-scripts/install-systemd.sh}"
+  exit 0
+fi
+
 BINARY_SRC="${1:-target/release/pve-panel}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-}")" && pwd)"
 
 if [[ "${EUID}" -ne 0 ]]; then
-  echo "Please run as root (e.g. sudo $0 ${BINARY_SRC})" >&2
+  echo "Please run as root (e.g. sudo ${0:-scripts/install-systemd.sh} ${BINARY_SRC})" >&2
   exit 1
 fi
 

@@ -96,15 +96,24 @@ catch_errors() {
 }
 
 msg_info() {
-  printf '[INFO] %s\n' "$1"
+  printf '[INFO] %s\n' "${1:-}"
 }
 
 msg_ok() {
-  printf '[ OK ] %s\n' "$1"
+  printf '[ OK ] %s\n' "${1:-}"
 }
 
 msg_error() {
-  printf '[ERR ] %s\n' "$1" >&2
+  printf '[ERR ] %s\n' "${1:-}" >&2
+}
+
+read_tty() {
+  local prompt="${1:-}"
+  REPLY=""
+  if [[ ! -r /dev/tty ]]; then
+    return 0
+  fi
+  read -r -p "${prompt}" REPLY </dev/tty || REPLY=""
 }
 
 load_community_scripts_framework() {
@@ -119,7 +128,7 @@ load_community_scripts_framework() {
 }
 
 validate_port() {
-  local p="$1"
+  local p="${1:-}"
   if [[ ! "${p}" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
     msg_error "Invalid port '${p}': expected integer in range 1..65535"
     return 1
@@ -127,7 +136,7 @@ validate_port() {
 }
 
 validate_ip() {
-  local ip="$1"
+  local ip="${1:-}"
   if [[ -z "${ip}" || "${ip}" =~ [[:space:]\"\'\\] ]]; then
     msg_error "Invalid bind IP '${ip}'"
     return 1
@@ -149,7 +158,7 @@ validate_ip() {
 }
 
 validate_pve_url() {
-  local u="$1"
+  local u="${1:-}"
   if [[ -z "${u}" ]]; then
     msg_error "Upstream Proxmox VE URL (var_pve_url) cannot be empty"
     return 1
@@ -217,13 +226,14 @@ configure_panel_vars() {
     chosen_profile="$(normalize_profile "${var_public_mode}")"
   fi
 
-  if [[ -t 0 && "${PVE_PANEL_NONINTERACTIVE:-0}" != "1" ]]; then
+  if [[ -r /dev/tty && "${PVE_PANEL_NONINTERACTIVE:-0}" != "1" ]]; then
     if [[ -z "${chosen_profile}" ]]; then
       printf '\nSelect pve-panel security profile:\n'
       printf '  1) Local / LAN Comfort       (HTTP default, 480m idle, loopback jail-exempt)\n'
       printf '  2) Public / Internet Fortress (Native TLS 1.3 HTTPS, HSTS, Secure cookies, 30m idle)\n'
       local choice=""
-      read -r -p "Profile [1/2] (default: 1): " choice
+      read_tty "Profile [1/2] (default: 1): "
+      choice="${REPLY:-}"
       case "${choice:-1}" in
         1 | local | Local) chosen_profile="local" ;;
         2 | public | Public) chosen_profile="public" ;;
@@ -236,16 +246,19 @@ configure_panel_vars() {
 
     if [[ -z "${var_pve_url}" ]]; then
       local input_url=""
-      read -r -p "Upstream Proxmox VE URL [${default_pve_url}]: " input_url
+      read_tty "Upstream Proxmox VE URL [${default_pve_url}]: "
+      input_url="${REPLY:-}"
       var_pve_url="${input_url:-${default_pve_url}}"
     fi
 
     local input_bind=""
-    read -r -p "Container bind IP [${var_bind}]: " input_bind
+    read_tty "Container bind IP [${var_bind}]: "
+    input_bind="${REPLY:-}"
     var_bind="${input_bind:-${var_bind}}"
 
     local input_port=""
-    read -r -p "Panel listen port [${var_port}]: " input_port
+    read_tty "Panel listen port [${var_port}]: "
+    input_port="${REPLY:-}"
     var_port="${input_port:-${var_port}}"
   else
     chosen_profile="${chosen_profile:-local}"
@@ -415,7 +428,7 @@ main() {
     "")
       ;;
     *)
-      msg_error "Unknown option '$1' (run with --help for usage)"
+      msg_error "Unknown option '${1:-}' (run with --help for usage)"
       return 1
       ;;
   esac
@@ -454,6 +467,6 @@ main() {
   fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   main "$@"
 fi

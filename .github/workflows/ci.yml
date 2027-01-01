@@ -178,13 +178,29 @@ jobs:
           done
           shellcheck -x -S style "${scripts[@]}"
 
-      - name: Smoke-test installer --help without root or network
+      - name: Smoke-test installers in strict stdin and TTY-safe modes
         shell: bash
         run: |
           set -euo pipefail
-          bash deploy/community-scripts/ct/pve-panel.sh --help >/dev/null
-          bash deploy/community-scripts/install/pve-panel-install.sh --help >/dev/null
-          bash deploy/community-scripts/tools/pve/pve-panel.sh --help >/dev/null
+          scripts=(
+            deploy/community-scripts/ct/pve-panel.sh
+            deploy/community-scripts/install/pve-panel-install.sh
+            deploy/community-scripts/tools/pve/pve-panel.sh
+            scripts/install-systemd.sh
+          )
+          for script in "${scripts[@]}"; do
+            bash -u "${script}" --help >/dev/null
+            output="$(bash -u -c "$(cat "${script}")" 2>&1 || true)"
+            if grep -qi 'unbound variable' <<< "${output}"; then
+              printf 'unbound variable in bash -c smoke test: %s\n%s\n' "${script}" "${output}" >&2
+              exit 1
+            fi
+            output="$(cat "${script}" | bash -u 2>&1 || true)"
+            if grep -qi 'unbound variable' <<< "${output}"; then
+              printf 'unbound variable in pipe smoke test: %s\n%s\n' "${script}" "${output}" >&2
+              exit 1
+            fi
+          done
 
       - name: Validate workflow YAML, LF line endings, systemd & fail2ban regexes
         shell: bash

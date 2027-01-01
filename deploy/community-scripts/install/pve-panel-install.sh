@@ -60,19 +60,33 @@ cleanup() {
 trap cleanup EXIT
 
 log_info() {
-  printf '[INFO] %s\n' "$1"
+  printf '[INFO] %s\n' "${1:-}"
 }
 
 log_ok() {
-  printf '[ OK ] %s\n' "$1"
+  printf '[ OK ] %s\n' "${1:-}"
 }
 
 log_warn() {
-  printf '[WARN] %s\n' "$1" >&2
+  printf '[WARN] %s\n' "${1:-}" >&2
 }
 
 log_err() {
-  printf '[ERR ] %s\n' "$1" >&2
+  printf '[ERR ] %s\n' "${1:-}" >&2
+}
+
+read_tty() {
+  local prompt="${1:-}"
+  local secret="${2:-false}"
+  REPLY=""
+  if [[ ! -r /dev/tty ]]; then
+    return 0
+  fi
+  if [[ "${secret}" == "true" ]]; then
+    read -r -s -p "${prompt}" REPLY </dev/tty || REPLY=""
+  else
+    read -r -p "${prompt}" REPLY </dev/tty || REPLY=""
+  fi
 }
 
 usage() {
@@ -128,7 +142,7 @@ require_root() {
 }
 
 toml_escape() {
-  local raw="$1"
+  local raw="${1:-}"
   if [[ "${raw}" == *$'\n'* || "${raw}" == *$'\r'* ]]; then
     log_err "TOML string value cannot contain newline characters"
     return 1
@@ -139,7 +153,7 @@ toml_escape() {
 }
 
 validate_port() {
-  local p="$1"
+  local p="${1:-}"
   if [[ ! "${p}" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
     log_err "Invalid port '${p}': must be an integer between 1 and 65535"
     return 1
@@ -147,7 +161,7 @@ validate_port() {
 }
 
 validate_ip() {
-  local ip="$1"
+  local ip="${1:-}"
   if [[ -z "${ip}" || "${ip}" =~ [[:space:]\"\'\\] ]]; then
     log_err "Invalid bind IP '${ip}'"
     return 1
@@ -169,7 +183,7 @@ validate_ip() {
 }
 
 validate_pve_url() {
-  local u="$1"
+  local u="${1:-}"
   if [[ -z "${u}" ]]; then
     log_err "Upstream Proxmox VE URL (var_pve_url) cannot be empty"
     return 1
@@ -268,7 +282,7 @@ ensure_dependencies() {
       log_info "Installing required packages: ${missing[*]}"
       export DEBIAN_FRONTEND=noninteractive
       apt-get update -qq
-      apt-get install -y -qq --no-install-recommends "${missing[@]}"
+      apt-get install -y -qq --no-install-recommends "${missing[@]+"${missing[@]}"}"
     else
       log_err "Missing required tools/packages: ${missing[*]}. Install them and re-run."
       return 1
@@ -277,8 +291,8 @@ ensure_dependencies() {
 }
 
 verify_asset_checksum() {
-  local work_dir="$1"
-  local asset_name="$2"
+  local work_dir="${1:-}"
+  local asset_name="${2:-}"
   local sums_file="${work_dir}/SHA256SUMS"
   local asset_file="${work_dir}/${asset_name}"
 
@@ -316,8 +330,8 @@ verify_asset_checksum() {
 }
 
 fetch_and_verify_release() {
-  local work_dir="$1"
-  local asset_name="$2"
+  local work_dir="${1:-}"
+  local asset_name="${2:-}"
 
   if [[ -n "${PVE_PANEL_BINARY:-}" || -n "${PVE_PANEL_SHA256SUMS:-}" ]]; then
     if [[ -z "${PVE_PANEL_BINARY:-}" || -z "${PVE_PANEL_SHA256SUMS:-}" ]]; then
@@ -368,13 +382,14 @@ prompt_configuration() {
 
   local default_pve_url="https://127.0.0.1:8006"
 
-  if [[ -t 0 && "${PVE_PANEL_NONINTERACTIVE:-0}" != "1" ]]; then
+  if [[ -r /dev/tty && "${PVE_PANEL_NONINTERACTIVE:-0}" != "1" ]]; then
     if [[ -z "${chosen_profile}" ]]; then
       printf '\nChoose pve-panel security profile:\n'
       printf '  1) Local / LAN Comfort        (HTTP default, 480m idle, loopback jail-exempt)\n'
       printf '  2) Public / Internet Fortress  (Native TLS 1.3 HTTPS, HSTS, Secure cookies, 30m idle)\n'
       local p_choice=""
-      read -r -p "Profile [1/2] (default: 1): " p_choice
+      read_tty "Profile [1/2] (default: 1): "
+      p_choice="${REPLY:-}"
       case "${p_choice:-1}" in
         1 | local | Local) chosen_profile="local" ;;
         2 | public | Public) chosen_profile="public" ;;
@@ -387,33 +402,39 @@ prompt_configuration() {
 
     if [[ -z "${var_pve_url}" ]]; then
       local in_url=""
-      read -r -p "Upstream Proxmox VE URL [${default_pve_url}]: " in_url
+      read_tty "Upstream Proxmox VE URL [${default_pve_url}]: "
+      in_url="${REPLY:-}"
       var_pve_url="${in_url:-${default_pve_url}}"
     fi
 
     local in_bind=""
-    read -r -p "Listen bind IP [${var_bind}]: " in_bind
+    read_tty "Listen bind IP [${var_bind}]: "
+    in_bind="${REPLY:-}"
     var_bind="${in_bind:-${var_bind}}"
 
     local in_port=""
-    read -r -p "Listen TCP port [${var_port}]: " in_port
+    read_tty "Listen TCP port [${var_port}]: "
+    in_port="${REPLY:-}"
     var_port="${in_port:-${var_port}}"
 
     local in_insecure=""
-    read -r -p "Accept self-signed upstream PVE TLS cert? [y/N]: " in_insecure
+    read_tty "Accept self-signed upstream PVE TLS cert? [y/N]: "
+    in_insecure="${REPLY:-}"
     if [[ "${in_insecure}" =~ ^[Yy]$ ]]; then
       var_insecure="true"
     fi
 
     if [[ -z "${var_token}" ]]; then
       local in_token=""
-      read -r -s -p "Optional PVE API token for Mode B Appliance Mode (Enter to skip for Mode A PVE login): " in_token
+      read_tty "Optional PVE API token for Mode B Appliance Mode (Enter to skip for Mode A PVE login): " true
+      in_token="${REPLY:-}"
       printf '\n'
       if [[ -n "${in_token}" ]]; then
         var_token="${in_token}"
         if [[ -z "${var_panel_password}" ]]; then
           local in_pw=""
-          read -r -s -p "Optional Mode B panel password (recommended if non-loopback; Enter to skip): " in_pw
+          read_tty "Optional Mode B panel password (recommended if non-loopback; Enter to skip): " true
+          in_pw="${REPLY:-}"
           printf '\n'
           var_panel_password="${in_pw}"
         fi
@@ -488,7 +509,7 @@ ensure_service_user_and_dirs() {
 }
 
 write_config_toml() {
-  local target_cfg="$1"
+  local target_cfg="${1:-}"
   local escaped_url escaped_bind escaped_brand
   escaped_url="$(toml_escape "${var_pve_url}")"
   escaped_bind="$(toml_escape "${var_bind}")"
@@ -691,9 +712,9 @@ wait_service_active() {
 }
 
 install_self_helper() {
-  if [[ -f "${BASH_SOURCE[0]}" && -r "${BASH_SOURCE[0]}" && "${BASH_SOURCE[0]}" != "${SELF_INSTALL_PATH}" ]]; then
+  if [[ -f "${BASH_SOURCE[0]:-}" && -r "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]:-}" != "${SELF_INSTALL_PATH}" ]]; then
     install -d -m 0755 "$(dirname "${SELF_INSTALL_PATH}")"
-    install -m 0755 "${BASH_SOURCE[0]}" "${SELF_INSTALL_PATH}"
+    install -m 0755 "${BASH_SOURCE[0]:-}" "${SELF_INSTALL_PATH}"
     if [[ "${EUID}" -eq 0 ]]; then
       chown root:root "${SELF_INSTALL_PATH}"
     fi
@@ -781,7 +802,7 @@ run_install() {
 }
 
 rollback_previous_binary() {
-  local prev_bin="$1"
+  local prev_bin="${1:-}"
   if [[ -f "${prev_bin}" ]]; then
     cp -pf "${prev_bin}" "${BIN_PATH}"
     chmod 0755 "${BIN_PATH}"
@@ -882,9 +903,10 @@ run_uninstall() {
   fi
 
   local do_purge="${PURGE_DATA}"
-  if [[ "${do_purge}" == "true" && "${ASSUME_YES}" != "true" && -t 0 ]]; then
+  if [[ "${do_purge}" == "true" && "${ASSUME_YES}" != "true" && -r /dev/tty ]]; then
     local confirm=""
-    read -r -p "Permanently delete ${CONFIG_DIR}, ${DATA_DIR}, and ${LOG_DIR}? [y/N]: " confirm
+    read_tty "Permanently delete ${CONFIG_DIR}, ${DATA_DIR}, and ${LOG_DIR}? [y/N]: "
+    confirm="${REPLY:-}"
     if [[ ! "${confirm}" =~ ^[Yy]$ ]]; then
       do_purge="false"
     fi
@@ -906,7 +928,7 @@ update_script() {
 
 parse_args() {
   while (( $# > 0 )); do
-    case "$1" in
+    case "${1:-}" in
       --update)
         ACTION="update"
         ;;
@@ -923,7 +945,7 @@ parse_args() {
         ACTION="help"
         ;;
       *)
-        log_err "Unknown argument '$1' (run with --help for usage)"
+        log_err "Unknown argument '${1:-}' (run with --help for usage)"
         return 1
         ;;
     esac
@@ -949,6 +971,6 @@ main() {
   esac
 }
 
-if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]:-}" == "${0:-}" ]]; then
   main "$@"
 fi
