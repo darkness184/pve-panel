@@ -8,6 +8,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+---
+
+## [0.2.0] - 2027-01-02
+
+### Added — v0.2.0: Living Stellar Cosmos 3D Engine, Standalone LXC Creator & Self-Telemetry
+- **Living Stellar Cosmos 3D Engine (`web/js/ui/prism-3d.js`, `web/css/base.css`):**
+  - Promoted **Living Stellar Cosmos** (`lens = "cosmos"`) to the default 3D Datacenter Matrix & Fleet Galaxy engine with instant **Stellar Cosmos** / **Basalt Cyber-Grid** (`lens = "basalt"`) lens switching while maintaining 100% zero-build Vanilla ES Modules and `--mock-pve` parity.
+  - Added zero-dependency **WebGL2 HDR-style accelerated pipeline** (ACES tone-mapped FBM volumetric nebula clouds, multi-scale spectral starfield, additive HDR plasma point sprites) with automatic **High-FX Canvas2D fallback**.
+  - Added **Node Reactor Suns** dynamically colored/pulsed by live CPU load and Linux sysfs thermal °C / wattage host sensors, **Keplerian orbiting QEMU/LXC guests**, **VM Snapshot Moonlets**, **outer-belt stopped Asteroids**, **Storage Capacity Arcs**, live **Disk + Net I/O plasma beams**, and **UPID / Demo Pulse** migration, replication, and backup hyper-beams.
+  - Added full operator camera & ergonomics: **inertial orbit**, **right-drag / middle-drag / Shift+left-drag / 2-finger-touch pan**, browser `contextmenu` suppression **only on right-drag**, stationary right-click **Radial Actions Menu**, **wheel zoom-to-cursor**, **double-click / `Enter` Fly-To target lock** with live **Target Lock HUD** and `Esc`/Fit reset, native + CSS **Theater Fullscreen**, **`H` HUD toggle**, dirty-threshold idle sleep, and strict RAF / WebGL2 GPU buffer / shader / VAO / ResizeObserver / listener cleanup on unmount and `visibilitychange`.
+- **Standalone Proxmox VE 8/9 Unprivileged LXC Provisioner & Community-Scripts Alignment (`deploy/create-lxc.sh`, `deploy/community-scripts/json/pve-panel.json`):**
+  - Added ShellCheck `-x -S style` and strict `bash -u` / `-c` / stdin-pipe safe **`deploy/create-lxc.sh`** standalone PVE 8/9 host provisioner: detects existing host `pve-panel.service` and offers migration/removal via TTY-safe prompts, discovers `vmbr0` IPv4 to configure `https://<host>:8006` + Proxmox Root CA, resolves CT ID via `pvesh get /cluster/nextid` (or `var_ctid`), fetches Debian 12 template via `pveam`, provisions `unprivileged=1 cores=1 memory=256 swap=0 rootfs=2G onboot=1 tags=pve-panel`, downloads and strictly verifies `SHA256SUMS` + `--self-test` inside the CT, preserves `trusted_proxies` and `public_origins`, starts static `pvepanel:pvepanel` service, and prints exact CT ID and LXC URL.
+  - Added aligned Community-Scripts catalog metadata (`deploy/community-scripts/json/pve-panel.json`), aligned `deploy/community-scripts/ct/pve-panel.sh` (`1 vCPU / 256 MiB / 2 GiB`) and `deploy/community-scripts/install/pve-panel-install.sh` (`trusted_proxies`/`public_origins`/`ca_cert`), updated CI/security-audit shell & JSON gates, and documented **Option 1: Isolated Unprivileged LXC (Recommended)** vs. **Option 2: Host Sidecar Service** and the bare-metal sysfs °C/W sensor tradeoff in `README.md` and `SUBMISSION_GUIDE.md`.
+- **Panel Self-Resource Footprint Telemetry (`src/telemetry.rs`, `/api/meta`, `doctor`, UI):**
+  - Added pure-Rust zero-`unsafe` self-telemetry reporting `runtime_mode` (`Unprivileged LXC` / `Container` / `Host Service`), `pid`, Linux `/proc/self/statm` (`AT_PAGESZ`) `rss_memory_bytes`, and monotonic `uptime_secs` in `GET /api/meta`, `GET /api/system/diagnostics`, `pve-panel doctor`, and OpenAPI 3.1.
+  - Displayed **Panel Self-Resource Footprint** across Settings Modal (`Ctrl+,`), Datacenter -> System -> `Cluster & Compat`, Login meta strip, and User Menu with 100% EN/VI localization.
+
 ### Added — Wave 7: Real Proxmox Hardware Armor, 2026 CVE Shields, Host Sensors & 1-Click `pveum` Wizard (`R0`–`R4`)
 - **Real Proxmox Perl Armor, Portless `:443` Domains & Probe Resilience (`R1`):**
   - Added `src/pve/serde_flex.rs` (`flex_bool`, `flex_u64`, `flex_f64`, Value helpers, and 6 typed DTOs with `#[serde(flatten)]` preservation) tolerating Proxmox Perl stringified booleans/numbers (`"1"`, `"0"`, `"4096"`, `null`) across resources, status, tasks, guest configs, storage, RRD, realms, and WS ticket ports.

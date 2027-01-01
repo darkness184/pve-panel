@@ -12,6 +12,7 @@ use crate::pve::client::{PveClient, PveClientOptions, UpstreamAuth};
 use crate::pve::compat::{PveCapabilities, detect_capabilities};
 use crate::pve::fleet::{ClusterSource, FleetRegistry};
 use crate::pve::mock::DEFAULT_MOCK_TOKEN;
+use crate::telemetry::{SelfTelemetry, collect_self_telemetry};
 use crate::tls::{DEFAULT_PVE_CERT_CANDIDATES, TlsMode, auto_tls_paths};
 use crate::updater::{UpdateManager, UpdateStatusReport, detect_in_container};
 use futures_util::future::join_all;
@@ -68,6 +69,11 @@ pub struct DiagnosticsReport {
     pub target_os: String,
     pub target_arch: String,
     pub in_container: bool,
+    pub runtime_mode: String,
+    pub pid: u32,
+    pub rss_memory_bytes: Option<u64>,
+    pub uptime_secs: u64,
+    pub self_telemetry: SelfTelemetry,
     pub config_schema_version: u32,
     pub profile_label: String,
     pub public_mode: bool,
@@ -408,12 +414,18 @@ pub async fn build_live_diagnostics(
     });
 
     let clusters = join_all(probe_futs).await;
+    let self_telemetry = collect_self_telemetry();
 
     DiagnosticsReport {
         panel_version: env!("CARGO_PKG_VERSION").to_string(),
         target_os: std::env::consts::OS.to_string(),
         target_arch: std::env::consts::ARCH.to_string(),
         in_container,
+        runtime_mode: self_telemetry.runtime_mode.clone(),
+        pid: self_telemetry.pid,
+        rss_memory_bytes: self_telemetry.rss_memory_bytes,
+        uptime_secs: self_telemetry.uptime_secs,
+        self_telemetry,
         config_schema_version: config.schema_version,
         profile_label: config.profile_label().to_string(),
         public_mode: config.public_mode,
@@ -565,12 +577,18 @@ pub async fn build_cli_diagnostics(config: &AppConfig, tls_mode: TlsMode) -> Dia
     });
 
     let clusters = join_all(probe_futs).await;
+    let self_telemetry = collect_self_telemetry();
 
     DiagnosticsReport {
         panel_version: env!("CARGO_PKG_VERSION").to_string(),
         target_os: std::env::consts::OS.to_string(),
         target_arch: std::env::consts::ARCH.to_string(),
         in_container,
+        runtime_mode: self_telemetry.runtime_mode.clone(),
+        pid: self_telemetry.pid,
+        rss_memory_bytes: self_telemetry.rss_memory_bytes,
+        uptime_secs: self_telemetry.uptime_secs,
+        self_telemetry,
         config_schema_version: config.schema_version,
         profile_label: config.profile_label().to_string(),
         public_mode: config.public_mode,
@@ -600,6 +618,14 @@ pub fn format_diagnostics_human(report: &DiagnosticsReport) -> String {
     lines.push(format!(
         "  Platform             : {}/{} (container={})",
         report.target_os, report.target_arch, report.in_container
+    ));
+    let rss_human = report
+        .rss_memory_bytes
+        .map(|b| format!("{:.2} MiB ({b} B)", (b as f64) / (1024.0 * 1024.0)))
+        .unwrap_or_else(|| "n/a (non-Linux)".to_string());
+    lines.push(format!(
+        "  Self Telemetry       : mode={} pid={} rss={} uptime={}s",
+        report.runtime_mode, report.pid, rss_human, report.uptime_secs
     ));
     lines.push(format!(
         "  Config Schema        : v{}",
@@ -1426,5 +1452,70 @@ mod tests {
         assert!(!serialized.contains(&created.metadata.prefix));
         assert!(!serialized.contains(&created.token));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v020_doctor_preserves_self_telemetry_without_false_redaction() {
+        use crate::config::CliArgs;
+        use crate::mcp::tokens::McpScopeCounts;
+        use clap::Parser;
+        use std::collections::HashMap;
+
+        let cli = CliArgs::parse_from(["pve-panel", "--mock-pve"]);
+        let cfg =
+            AppConfig::load_from_sources(&cli, &HashMap::new(), std::path::Path::new(".")).unwrap();
+        let self_tel = SelfTelemetry {
+            runtime_mode: crate::telemetry::RUNTIME_MODE_UNPRIVILEGED_LXC.to_string(),
+            pid: 4242,
+            rss_memory_bytes: Some(15_728_640),
+            uptime_secs: 3661,
+        };
+        let report = DiagnosticsReport {
+            panel_version: env!("CARGO_PKG_VERSION").to_string(),
+            target_os: "linux".to_string(),
+            target_arch: "x86_64".to_string(),
+            in_container: false,
+            runtime_mode: self_tel.runtime_mode.clone(),
+            pid: self_tel.pid,
+            rss_memory_bytes: self_tel.rss_memory_bytes,
+            uptime_secs: self_tel.uptime_secs,
+            self_telemetry: self_tel,
+            config_schema_version: 2,
+            profile_label: "Local / LAN Comfort".to_string(),
+            public_mode: false,
+            tls_mode: "disabled".to_string(),
+            tls_cert_days_remaining: None,
+            data_dir_writable: true,
+            token_file_mode_ok: true,
+            mcp_tokens_summary: McpTokensSummary {
+                total: 0,
+                active: 0,
+                revoked: 0,
+                active_by_scope: McpScopeCounts {
+                    read: 0,
+                    operator: 0,
+                    admin: 0,
+                },
+            },
+            update_status: UpdateStatusReport::initial(&cfg, false, false, Some("mock_pve".into())),
+            clusters: vec![],
+        };
+
+        let json_val = diagnostics_to_redacted_json(&report).unwrap();
+        assert_eq!(json_val["runtime_mode"], "Unprivileged LXC");
+        assert_eq!(json_val["pid"], 4242);
+        assert_eq!(json_val["rss_memory_bytes"], 15_728_640);
+        assert_eq!(json_val["uptime_secs"], 3661);
+        assert_eq!(
+            json_val["self_telemetry"]["runtime_mode"],
+            "Unprivileged LXC"
+        );
+        assert_eq!(json_val["self_telemetry"]["rss_memory_bytes"], 15_728_640);
+
+        let human = format_diagnostics_human(&report);
+        assert!(human.contains("mode=Unprivileged LXC"));
+        assert!(human.contains("pid=4242"));
+        assert!(human.contains("15.00 MiB (15728640 B)"));
+        assert!(human.contains("uptime=3661s"));
     }
 }

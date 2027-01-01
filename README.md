@@ -1,6 +1,6 @@
 # pve-panel
 
-A fast, single-binary Rust web control panel that **100% replaces Proxmox VE's `:8006` ExtJS UI** across **Proxmox VE 6.x, 7.x, 8.x, and 9.x** — with zero Node.js build steps, pure-Rust native **TLS 1.3** (`rustls` + `ring`, zero OpenSSL), embedded Vanilla ES Modules (`rust-embed`), a **native Rust MCP server (`stdio` + `/mcp`)**, live **OpenAPI 3.1 (`GET /api/openapi.json`)**, dual security profiles (**Local / LAN Comfort** vs. **Public / Internet Fortress**), multi-cluster fleet management, a 60 FPS Basalt 3D hardware twin, and a built-in stateful **3-cluster simulator (`--mock-pve`)**.
+A fast, single-binary Rust web control panel that **100% replaces Proxmox VE's `:8006` ExtJS UI** across **Proxmox VE 6.x, 7.x, 8.x, and 9.x** — with zero Node.js build steps, pure-Rust native **TLS 1.3** (`rustls` + `ring`, zero OpenSSL), embedded Vanilla ES Modules (`rust-embed`), a **native Rust MCP server (`stdio` + `/mcp`)**, live **OpenAPI 3.1 (`GET /api/openapi.json`)**, dual security profiles (**Local / LAN Comfort** vs. **Public / Internet Fortress**), multi-cluster fleet management, a 60 FPS **Living Stellar Cosmos** WebGL2/Canvas2D 3D twin, live **Panel Self-Resource Footprint** telemetry, and a built-in stateful **3-cluster simulator (`--mock-pve`)**.
 
 **Supported UI Languages:** `English (en)` · `Tiếng Việt (vi)` — zero-dependency runtime switcher on the Login screen and Settings Modal (`Ctrl+,`); adding a new language requires a single file (`web/js/locales/<code>.js`, see [`CONTRIBUTING.md`](CONTRIBUTING.md)).
 
@@ -11,8 +11,8 @@ A fast, single-binary Rust web control panel that **100% replaces Proxmox VE's `
 - **Single Native Binary, Zero Build Chain:** Rust backend (`axum`, `tokio`, `reqwest`, `tokio-tungstenite`, `tokio-rustls`, `rust-embed`) embedding pure Vanilla ES Modules (`web/`), `xterm.js`, and `noVNC`. Zero `npm`, `node_modules`, `vite`, OpenSSL, or CMake dependencies.
 - **Complete `:8006` Parity + Operator Pain-Point Killers:** Full Datacenter, Node, QEMU VM, LXC Container, Storage, Backup/PBS File-Restore, HA, SDN, Firewall (with **Anti-Lockout Guard**), RBAC, Notifications, **1-Click APT Repo Switcher** (`.list` & PVE 9 deb822 `.sources`), **noVNC Clipboard Auto-Typer**, and **Zero-RAM Streaming Uploads**.
 - **Dual Security Profiles & Audited Hardening (Stages S1–S3):** Zero-hardcode 4-layer config engine + Runtime Settings Modal (`Ctrl+,`), opt-in **Public / Internet Fortress** (`--public-mode` forcing TLS 1.3, HSTS, `Secure` cookies, 30-min default idle, strict fail2ban `429` jail, `--require-tfa`, `--token-file` `0600`), universal OWASP headers, and an independent white-box AppSec pentest audit (`9/9` findings fixed, `0` open).
-- **Super-Operator & DevSecOps Tooling (Waves 2–4):** Interactive Network/SDN Topology Map, Squarified Storage Treemap w/ Orphan Detection, Git-Style Snapshot DAG, Floating PiP + 2x2 Multi-Console Broadcast, Command Snippets, Proactive Health Advisor, What-If Placement Simulator, Synced Crosshair RRD Charts, PWA/Canvas Favicon, **Basalt 3D Prism Matrix**, **Multi-Cluster Fleet & Galaxy**, **Visual Firewall Packet Tracer**, **Blueprint Studio & 4-Format IaC Exporter**, and **Config Time-Machine** with 1-click rollback.
-- **Production Linux Packaging & Multi-Arch CI (Stage S4 & Wave 7 R2):** Hardened `systemd` unit (bare-metal full sandbox + unprivileged-LXC-safe static `pvepanel:pvepanel` unit eliminating `status=226/NAMESPACE`), `fail2ban` filter + all-ports jail, Proxmox VE Community-Scripts LXC CT wrapper + standalone installer + PVE host tool (all `SHA256SUMS`-verified with `--update` rollback and `--uninstall`), and GitHub Actions CI + 3-target release matrix (`x86_64`/`aarch64` musl + `x86_64-pc-windows-gnu`).
+- **Super-Operator & DevSecOps Tooling (Waves 2–4 & v0.2.0):** Interactive Network/SDN Topology Map, Squarified Storage Treemap w/ Orphan Detection, Git-Style Snapshot DAG, Floating PiP + 2x2 Multi-Console Broadcast, Command Snippets, Proactive Health Advisor, What-If Placement Simulator, Synced Crosshair RRD Charts, PWA/Canvas Favicon, **Living Stellar Cosmos 3D Engine** (WebGL2 HDR ACES + High-FX Canvas2D fallback, Reactor Suns, orbiting guests, snapshot moonlets, stopped asteroids, storage capacity arcs, live I/O & UPID beams, Basalt Cyber-Grid lens switcher, inertial orbit, right/middle/Shift-left/touch pan, stationary right-click Radial Actions Menu, wheel zoom-to-cursor, Fly-To Target Lock HUD, Theater Fullscreen, `H` HUD toggle), **Multi-Cluster Fleet & Galaxy**, **Visual Firewall Packet Tracer**, **Blueprint Studio & 4-Format IaC Exporter**, **Config Time-Machine**, and **Panel Self-Resource Footprint** telemetry (`runtime_mode`, `pid`, Linux `/proc/self/statm` RSS, `uptime_secs`).
+- **Production Linux Packaging & Multi-Arch CI (Stage S4, Wave 7 R2 & v0.2.0):** Standalone Proxmox VE 8/9 unprivileged LXC provisioner ([`deploy/create-lxc.sh`](deploy/create-lxc.sh) — `1 vCPU / 256 MiB RAM / 2 GiB rootfs / tags=pve-panel` with host service migration & `trusted_proxies`/`public_origins` preservation), Community-Scripts catalog JSON ([`deploy/community-scripts/json/pve-panel.json`](deploy/community-scripts/json/pve-panel.json)) + CT wrapper + standalone installer + PVE host tool (all `SHA256SUMS`-verified with `--update` rollback and `--uninstall`), hardened `systemd` units (bare-metal full sandbox + unprivileged-LXC-safe static `pvepanel:pvepanel` unit eliminating `status=226/NAMESPACE`), `fail2ban` filter + all-ports jail, and GitHub Actions CI + 3-target release matrix (`x86_64`/`aarch64` musl + `x86_64-pc-windows-gnu`).
 - **Real Proxmox Hardware Armor, 2026 CVE Shields & Host Sensors (Wave 7 `R0`–`R4`):** Perl `serde_flex` deserialization armor (`"1"`/`"0"`/`null` tolerance), portless public `:443` domain & `wss://` support, standalone `1/1 Quorate (Standalone)` single-node quorum, bounded/circuit-broken secondary probes (`4s` / `Semaphore(2)` / `45s` / quiet `403`), `CatchPanicLayer` sanitized JSON `500` recovery, `5s` inbound/outbound TLS handshake timeouts, MCP `<untrusted_pve_telemetry>` prompt-injection fencing & default-off `--enable-mcp-guest-exec` gate, zero-mod Linux sysfs thermal °C & Intel RAPL / AMD wattage host sensors (`GET /api/nodes/{node}/sensors`), and a 1-click `pveum` token setup command wizard (`PVEAuditor` / `Operator` / `Admin`) in both Pre-login and Add Cluster modals.
 
 ---
@@ -88,24 +88,50 @@ grep "  ${ASSET}$" SHA256SUMS | sha256sum -c --strict -
 sudo install -m 0755 "${ASSET}" /usr/local/bin/pve-panel
 ```
 
-### 3. Proxmox VE Community-Scripts Installers (LXC CT or PVE Host)
+### 3. Proxmox VE Deployment Options (Isolated LXC vs. Host Sidecar)
 
-All three scripts verify `SHA256SUMS`, prompt for **Local / LAN Comfort** vs. **Public / Internet Fortress (TLS 1.3)**, write a `0600` `/etc/pve-panel/config.toml` (`schema_version = 2`), configure hardened `systemd`, preserve all config/tokens/TLS/data on `--update`, and optionally install `fail2ban` when `/etc/fail2ban` is present. Override `PVE_PANEL_REPO` before running against a published repo or fork:
+All deployment scripts verify `SHA256SUMS`, prompt safely via `/dev/tty` for **Local / LAN Comfort** vs. **Public / Internet Fortress (TLS 1.3)**, write a `0600` `/etc/pve-panel/config.toml` (`schema_version = 2`), configure `systemd`, and preserve all config/tokens/TLS/data on `--update`.
 
-- **1-Line Community-Scripts Install (Dedicated Debian/Ubuntu LXC Container or Linux Host):**
-  ```bash
-  curl -fsSL "https://raw.githubusercontent.com/${PVE_PANEL_REPO:-darkness184/pve-panel}/main/deploy/community-scripts/install/pve-panel-install.sh" | sudo PVE_PANEL_REPO="${PVE_PANEL_REPO:-darkness184/pve-panel}" bash
-  ```
-- **Local Checkout — Option A (Standalone LXC / Linux Host via `deploy/community-scripts/install/pve-panel-install.sh`):**
-  ```bash
-  PVE_PANEL_REPO="darkness184/pve-panel" sudo -E bash deploy/community-scripts/install/pve-panel-install.sh
-  ```
-- **Local Checkout — Option B (Direct on a Proxmox VE 6/7/8/9 Host Node via `deploy/community-scripts/tools/pve/pve-panel.sh`, automatically copies `/etc/pve/pve-root-ca.pem` for strict upstream TLS):**
-  ```bash
-  PVE_PANEL_REPO="darkness184/pve-panel" sudo -E bash deploy/community-scripts/tools/pve/pve-panel.sh
-  ```
-- Inspect options safely without root or network: `bash deploy/community-scripts/install/pve-panel-install.sh --help`.
-- See [`deploy/community-scripts/SUBMISSION_GUIDE.md`](deploy/community-scripts/SUBMISSION_GUIDE.md) for upstream `community-scripts/ProxmoxVE` mapping (`ct/pve-panel.sh`, `install/pve-panel-install.sh`, `tools/pve/pve-panel.sh`), non-interactive env vars, and pre-submission QA checks.
+#### Option 1: Isolated Unprivileged LXC Container (Recommended)
+
+Run directly on any **Proxmox VE 8 or 9 host** to provision a dedicated, isolated, unprivileged Debian 12 LXC container (`unprivileged=1`, `cores=1`, `memory=256 MiB`, `swap=0`, `rootfs=2G`, `onboot=1`, `tags=pve-panel`). Automatically discovers the host `vmbr0` IP, configures `https://<host>:8006` + Proxmox Root CA, verifies `SHA256SUMS` inside the CT, and — if a legacy host `pve-panel.service` is detected — offers to migrate `trusted_proxies`/`public_origins`/settings and remove the host service:
+
+```bash
+# Standalone Proxmox VE 8/9 host provisioner (no external build.func required)
+curl -fsSL "https://raw.githubusercontent.com/${PVE_PANEL_REPO:-darkness184/pve-panel}/main/deploy/create-lxc.sh" | bash
+
+# Or from a local checkout:
+bash deploy/create-lxc.sh
+```
+
+Already have an existing Debian/Ubuntu LXC container (or using `community-scripts/ProxmoxVE` with [`deploy/community-scripts/ct/pve-panel.sh`](deploy/community-scripts/ct/pve-panel.sh) and [`deploy/community-scripts/json/pve-panel.json`](deploy/community-scripts/json/pve-panel.json))? Run the standalone installer inside the CT:
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/${PVE_PANEL_REPO:-darkness184/pve-panel}/main/deploy/community-scripts/install/pve-panel-install.sh" | sudo PVE_PANEL_REPO="${PVE_PANEL_REPO:-darkness184/pve-panel}" bash
+```
+
+#### Option 2: Direct Proxmox VE Host Sidecar Service
+
+Install `pve-panel` natively on a Proxmox VE 6/7/8/9 hypervisor node as a hardened `systemd` sidecar service (automatically copies `/etc/pve/pve-root-ca.pem` for strict upstream TLS against `https://127.0.0.1:8006`):
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/${PVE_PANEL_REPO:-darkness184/pve-panel}/main/deploy/community-scripts/tools/pve/pve-panel.sh" | sudo PVE_PANEL_REPO="${PVE_PANEL_REPO:-darkness184/pve-panel}" bash
+
+# Or from a local checkout:
+PVE_PANEL_REPO="darkness184/pve-panel" sudo -E bash deploy/community-scripts/tools/pve/pve-panel.sh
+```
+
+#### Option 1 vs. Option 2 Tradeoff
+
+| Dimension | Option 1: Isolated Unprivileged LXC (Recommended) | Option 2: Host Sidecar Service |
+| --- | --- | --- |
+| **Hypervisor Hygiene & Blast Radius** | **Best** — zero files added to the PVE rootfs; unprivileged UID namespace isolation (`pvepanel:pvepanel`) | Runs directly on the PVE host OS under hardened `systemd` (`ProtectSystem=strict`) |
+| **Snapshots, Backups & Migration** | Native Proxmox CT snapshots, `vzdump`/PBS backups, and easy move between cluster nodes | Manual backup of `/etc/pve-panel/` and `/var/lib/pve-panel/` |
+| **Resource Footprint** | Minimal (`1 vCPU`, `256 MiB` RAM cap, `2 GiB` rootfs; live RSS shown in **Settings -> Panel Self-Resource Footprint**) | Minimal (`~15–30 MiB` RSS; live RSS shown in **Settings -> Panel Self-Resource Footprint**) |
+| **Bare-Metal Linux Sysfs °C / Wattage Host Sensors** | **Not available inside LXC** (unprivileged containers do not expose host `/sys/class/hwmon` / RAPL counters; PVE API metrics still work 100%) | **Enabled automatically** — zero-mod host CPU/NVMe °C thermal and Intel RAPL / AMD power wattage badges + Stellar Cosmos Reactor Sun thermal telemetry |
+
+- Inspect any script safely without root or network: `bash deploy/create-lxc.sh --help` or `bash deploy/community-scripts/install/pve-panel-install.sh --help`.
+- See [`deploy/community-scripts/SUBMISSION_GUIDE.md`](deploy/community-scripts/SUBMISSION_GUIDE.md) for upstream `community-scripts/ProxmoxVE` mapping (`ct/pve-panel.sh`, `install/pve-panel-install.sh`, `json/pve-panel.json`, `tools/pve/pve-panel.sh`), non-interactive env vars, and pre-submission QA checks.
 
 ### 4. Build From Source & Live Frontend Development
 
@@ -311,12 +337,12 @@ Streamable HTTP `/mcp` authenticates **strictly** via `Authorization: Bearer pve
 All verification runs locally against `--mock-pve` with **zero `npm` dependencies**:
 
 ```bash
-# Rust formatting, strict Clippy, and all 219 tests (176 unit + 9 MCP integration + 24 E2E + 10 live-binary pentests)
+# Rust formatting, strict Clippy, and all 226 tests (183 unit + 9 MCP integration + 24 E2E + 10 live-binary pentests)
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
 cargo test --locked
 
-# Frontend pure-Node unit tests (25 sections), llms-full.txt freshness & dual-locale EN+VI headless Microsoft Edge CDP browser QA
+# Frontend pure-Node unit tests (26 sections), llms-full.txt freshness & dual-locale EN+VI headless Microsoft Edge CDP browser QA
 node scripts/test-stage10-ux.mjs
 node scripts/build-llms-full.mjs --check
 node scripts/qa-browser.mjs --dev
@@ -325,10 +351,10 @@ node scripts/qa-browser.mjs --port 18090 --brand-title "Proxmox Deck" --binary .
 
 | Quality / Security Gate | Verified Metric |
 | --- | --- |
-| **Rust Test Suite (`cargo test --locked`)** | **219 / 219 PASS** (`176` unit + `9` `mcp_integration` + `24` `qa_e2e` + `10` live-binary `security_verification`) |
+| **Rust Test Suite (`cargo test --locked`)** | **226 / 226 PASS** (`183` unit + `9` `mcp_integration` + `24` `qa_e2e` + `10` live-binary `security_verification`) |
 | **JS / MJS Syntax (`node --check`)** | **100 / 100 PASS** (`46` first-party + `54` vendored `xterm.js`/`noVNC`) |
-| **Frontend Pure-Node Unit Suite** | **25 / 25 sections PASS** (`scripts/test-stage10-ux.mjs`) |
-| **Dual-Locale Headless Edge Browser QA (`en` & `vi`, `1366x768`, `1920x1080`, `390x844`)** | **107** screens, **70** actions & XSS/Wave 6/Wave 7 probes, **125** overflow checks, **116** Wave 4 geometry checks per locale, **`0` errors**, **`0` leaks** (50-switch & 60-cycle multi-cluster PiP audits) |
+| **Frontend Pure-Node Unit Suite** | **26 / 26 sections PASS** (`scripts/test-stage10-ux.mjs`) |
+| **Dual-Locale Headless Edge Browser QA (`en` & `vi`, `1366x768`, `1920x1080`, `390x844`)** | **107** screens, **72** actions & XSS/Wave 6/Wave 7/v0.2.0 Stellar Cosmos probes, **127** overflow checks, **116** Wave 4 geometry checks per locale, **`0` errors**, **`0` leaks** (50-switch & 60-cycle multi-cluster PiP audits) |
 | **AppSec Red-Team Audits & 2026 CVE Shields (S3 + M5 + R2)** | **22 / 22 findings fixed (`S3-F01`–`S3-F09` + `M5-F01`–`M5-F13`), `0` open** + Wave 7 `R2` shields (`sec_10`, `mcp_09`, [`SECURITY_AUDIT_REPORT.md`](SECURITY_AUDIT_REPORT.md)) |
 
 ---

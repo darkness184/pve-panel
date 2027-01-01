@@ -8,7 +8,7 @@
  * - Pure ES module with guarded DOM/localStorage access for direct Node unit testing.
  */
 
-import { isUnsafeUri } from "./dom.js";
+import { formatBytes, formatUptime, isUnsafeUri } from "./dom.js";
 import { resetLocale, t } from "./i18n.js";
 
 export const PANEL_PREFS_STORAGE_KEY = "pve_panel_preferences_v1";
@@ -751,5 +751,79 @@ export function formatUpdateStatusSummary(metaOrUpdate = null) {
     statusKey,
     statusVariant,
     statusText,
+  };
+}
+
+/**
+ * Formats Panel Self-Resource Footprint telemetry from `/api/meta` or `/api/system/diagnostics`.
+ * Pure helper safe for Node unit tests and browser UI rendering.
+ */
+export function formatSelfTelemetrySummary(meta = null) {
+  const tel =
+    meta?.self_telemetry && typeof meta.self_telemetry === "object"
+      ? meta.self_telemetry
+      : meta || {};
+  const rawMode =
+    typeof meta?.runtime_mode === "string" && meta.runtime_mode.trim()
+      ? meta.runtime_mode.trim()
+      : typeof tel.runtime_mode === "string" && tel.runtime_mode.trim()
+        ? tel.runtime_mode.trim()
+        : meta?.in_container
+          ? "Container"
+          : "Host Service";
+  const runtimeMode =
+    rawMode === "Unprivileged LXC" || rawMode === "Container" || rawMode === "Host Service"
+      ? rawMode
+      : "Host Service";
+  const runtimeVariant =
+    runtimeMode === "Unprivileged LXC"
+      ? "ok"
+      : runtimeMode === "Container"
+        ? "info"
+        : "warn";
+
+  const rawPid = meta?.pid ?? tel.pid;
+  const pid =
+    Number.isFinite(Number(rawPid)) && Number(rawPid) > 0
+      ? Math.trunc(Number(rawPid))
+      : null;
+  const pidText = pid !== null ? String(pid) : "—";
+
+  const rawRss =
+    meta && "rss_memory_bytes" in meta ? meta.rss_memory_bytes : tel.rss_memory_bytes;
+  const rssBytes =
+    rawRss !== null &&
+    rawRss !== undefined &&
+    Number.isFinite(Number(rawRss)) &&
+    Number(rawRss) >= 0
+      ? Math.trunc(Number(rawRss))
+      : null;
+  const rssText =
+    rssBytes !== null ? formatBytes(rssBytes) : t("settings.rssUnavailable");
+
+  const rawUptime = meta?.uptime_secs ?? tel.uptime_secs;
+  const uptimeSecs =
+    rawUptime !== null &&
+    rawUptime !== undefined &&
+    Number.isFinite(Number(rawUptime)) &&
+    Number(rawUptime) >= 0
+      ? Math.trunc(Number(rawUptime))
+      : null;
+  const uptimeText =
+    uptimeSecs !== null
+      ? uptimeSecs < 60
+        ? `${uptimeSecs}s`
+        : formatUptime(uptimeSecs)
+      : "—";
+
+  return {
+    runtimeMode,
+    runtimeVariant,
+    pid,
+    pidText,
+    rssBytes,
+    rssText,
+    uptimeSecs,
+    uptimeText,
   };
 }

@@ -25,6 +25,7 @@ import {
 import {
   applyConsolePrefsToDom,
   formatLoginErrorBanner,
+  formatSelfTelemetrySummary,
   formatUpdateStatusSummary,
   getEffectivePrefs,
   getPrefsDiagnostics,
@@ -262,9 +263,11 @@ function renderAuthMetaStrip(meta) {
   const profileLabel =
     meta.profile_label ||
     (meta.public_mode ? "Public / Internet Fortress" : "Local / LAN Comfort");
+  const selfTel = formatSelfTelemetrySummary(meta);
   els.authMetaStrip.append(
-    badge(`v${meta.panel?.version || "0.1.0"}`),
+    badge(`v${meta.panel?.version || "0.2.0"}`),
     badge(profileLabel, meta.public_mode ? "warn" : "ok"),
+    badge(selfTel.runtimeMode, selfTel.runtimeVariant),
     meta.tls_enabled
       ? badge(`TLS 1.3 (${meta.tls_mode || "auto-generated"})`, "ok")
       : badge("HTTP", "info"),
@@ -319,7 +322,7 @@ function renderTopbar(state) {
   const summary = getClusterSummary();
   const failover = state.snapshot.failover || meta?.failover;
 
-  const verText = `v${meta?.panel?.version || "0.1.0"}`;
+  const verText = `v${meta?.panel?.version || "0.2.0"}`;
   if (els.panelVersion && prevTopbar.version !== verText) {
     els.panelVersion.textContent = verText;
     prevTopbar.version = verText;
@@ -442,13 +445,18 @@ function renderTopbar(state) {
     prevTopbar.userBadge = uText;
   }
 
-  const uInfoSig = `${state.auth.username || "—"}|${state.auth.mode}|${state.auth.has_ticket ? 1 : 0}`;
+  const selfTelMenu = formatSelfTelemetrySummary(meta);
+  const uInfoSig = `${state.auth.username || "—"}|${state.auth.mode}|${state.auth.has_ticket ? 1 : 0}|${selfTelMenu.runtimeMode}|${selfTelMenu.pidText}`;
   if (prevTopbar.userInfoSig !== uInfoSig) {
     clear(els.userMenuInfo);
     els.userMenuInfo.append(
       el("div", { text: `User: ${state.auth.username || "—"}` }),
       el("div", {
         text: `Mode: ${state.auth.mode} · Ticket: ${state.auth.has_ticket ? "active" : "none"}`,
+      }),
+      el("div", {
+        className: "muted mono",
+        text: `${selfTelMenu.runtimeMode} · PID ${selfTelMenu.pidText}`,
       })
     );
     prevTopbar.userInfoSig = uInfoSig;

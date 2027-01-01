@@ -1,0 +1,53 @@
+{
+  "name": "pve-panel",
+  "slug": "pve-panel",
+  "categories": [
+    2,
+    4
+  ],
+  "date_created": "2026-12-30",
+  "type": "ct",
+  "updateable": true,
+  "privileged": false,
+  "interface_port": 8007,
+  "documentation": "https://github.com/darkness184/pve-panel#readme",
+  "website": "https://github.com/darkness184/pve-panel",
+  "logo": "https://raw.githubusercontent.com/darkness184/pve-panel/main/web/icons/icon.svg",
+  "config_path": "/etc/pve-panel/config.toml",
+  "description": "Fast, single-binary Rust web control panel replacing Proxmox VE :8006 across PVE 6-9 with pure-Rust TLS 1.3, Living Stellar Cosmos 3D twin, multi-cluster fleet management, and native MCP server.",
+  "resources": {
+    "cpu": 1,
+    "ram": 256,
+    "hdd": 2,
+    "os": "debian",
+    "version": "12",
+    "unprivileged": true
+  },
+  "install_methods": [
+    {
+      "type": "default",
+      "script": "ct/pve-panel.sh",
+      "resources": {
+        "cpu": 1,
+        "ram": 256,
+        "hdd": 2,
+        "os": "debian",
+        "version": "12"
+      }
+    }
+  ],
+  "default_credentials": {
+    "username": null,
+    "password": null
+  },
+  "notes": [
+    {
+      "text": "Recommended isolated deployment: unprivileged Debian 12 LXC (1 vCPU, 256 MiB RAM, 2 GiB disk, tags=pve-panel). Authenticates with your Proxmox VE PAM/PVE credentials or a scoped API token.",
+      "type": "info"
+    },
+    {
+      "text": "Hardware sysfs CPU/RAPL sensor readings require running directly on the Proxmox VE host (Option 2: tools/pve/pve-panel.sh); isolated LXC containers skip host sysfs temperature/wattage sensors by design.",
+      "type": "info"
+    }
+  ]
+}

@@ -3917,7 +3917,27 @@ fn build_components() -> Value {
                     "require_tfa": { "type": "boolean" },
                     "config_schema_version": { "type": "integer" },
                     "security_advisory_required": { "type": "boolean" },
-                    "update_status": { "type": "object", "additionalProperties": true }
+                    "update_status": { "type": "object", "additionalProperties": true },
+                    "runtime_mode": {
+                        "type": "string",
+                        "enum": ["Unprivileged LXC", "Container", "Host Service"]
+                    },
+                    "pid": { "type": "integer", "minimum": 1 },
+                    "rss_memory_bytes": { "type": ["integer", "null"], "minimum": 0 },
+                    "uptime_secs": { "type": "integer", "minimum": 0 },
+                    "self_telemetry": {
+                        "type": "object",
+                        "required": ["runtime_mode", "pid", "rss_memory_bytes", "uptime_secs"],
+                        "properties": {
+                            "runtime_mode": {
+                                "type": "string",
+                                "enum": ["Unprivileged LXC", "Container", "Host Service"]
+                            },
+                            "pid": { "type": "integer", "minimum": 1 },
+                            "rss_memory_bytes": { "type": ["integer", "null"], "minimum": 0 },
+                            "uptime_secs": { "type": "integer", "minimum": 0 }
+                        }
+                    }
                 },
                 "additionalProperties": true
             },

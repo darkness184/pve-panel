@@ -144,6 +144,7 @@ jobs:
           set -euo pipefail
           shellcheck --version
           scripts=(
+            deploy/create-lxc.sh
             deploy/community-scripts/ct/pve-panel.sh
             deploy/community-scripts/install/pve-panel-install.sh
             deploy/community-scripts/tools/pve/pve-panel.sh
@@ -153,6 +154,7 @@ jobs:
           import pathlib
 
           scripts = [
+              "deploy/create-lxc.sh",
               "deploy/community-scripts/ct/pve-panel.sh",
               "deploy/community-scripts/install/pve-panel-install.sh",
               "deploy/community-scripts/tools/pve/pve-panel.sh",

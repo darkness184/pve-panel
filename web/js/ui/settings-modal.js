@@ -27,6 +27,7 @@ import {
   CONSOLE_FONT_SIZE_MIN,
   CONSOLE_SCROLLBACK_MAX,
   CONSOLE_SCROLLBACK_MIN,
+  formatSelfTelemetrySummary,
   formatServerProfileSummary,
   formatUpdateStatusSummary,
   loadStoredPrefs,
@@ -214,6 +215,86 @@ export function openSettingsModal() {
           profileHeaderBadges
         ),
         profileGrid
+      );
+
+      // -----------------------------------------------------------------------
+      // Section 1b: Panel Self-Resource Footprint (v0.2.0 Self-Telemetry)
+      // -----------------------------------------------------------------------
+      const selfTelTitleEl = el("h3", {
+        className: "card-title",
+        text: t("settings.selfTelemetry"),
+      });
+      const selfTelBadgeSlot = el("div", { className: "actions-row" });
+      const selfTelGrid = el("div", { className: "settings-profile-grid" });
+      let refreshingSelfTel = false;
+
+      const refreshSelfTelBtn = el("button", {
+        type: "button",
+        className: "btn btn-sm btn-secondary",
+        dataset: { settingsRefreshTelemetry: "1" },
+        text: t("settings.refreshTelemetry"),
+        onClick: async () => {
+          if (refreshingSelfTel) return;
+          refreshingSelfTel = true;
+          refreshSelfTelBtn.disabled = true;
+          try {
+            const freshMeta = await apiGet("/api/meta");
+            setMeta(freshMeta);
+            renderSelfTelemetry(freshMeta);
+          } catch (err) {
+            showToast(`Telemetry refresh failed: ${err.message}`, "err");
+          } finally {
+            refreshingSelfTel = false;
+            refreshSelfTelBtn.disabled = false;
+          }
+        },
+      });
+
+      function renderSelfTelemetry(currentMeta) {
+        const tel = formatSelfTelemetrySummary(currentMeta);
+        clear(selfTelBadgeSlot);
+        selfTelBadgeSlot.append(
+          el("span", {
+            className: `badge badge-${tel.runtimeVariant}`,
+            dataset: { selfRuntimeMode: tel.runtimeMode },
+            text: tel.runtimeMode,
+          }),
+          refreshSelfTelBtn
+        );
+
+        clear(selfTelGrid);
+        const rows = [
+          [t("settings.runtimeMode"), tel.runtimeMode, { selfRuntimeModeRow: tel.runtimeMode }],
+          [t("settings.rssMemory"), tel.rssText, { selfRss: tel.rssText }],
+          [t("settings.processPid"), tel.pidText, { selfPid: tel.pidText }],
+          [t("settings.panelUptime"), tel.uptimeText, { selfUptime: tel.uptimeText }],
+        ];
+        for (const [label, value, ds] of rows) {
+          selfTelGrid.appendChild(
+            el(
+              "div",
+              { className: "settings-kv-item" },
+              el("span", { className: "settings-kv-label muted", text: label }),
+              el("span", {
+                className: "settings-kv-value mono",
+                dataset: ds || {},
+                text: String(value ?? "—"),
+                title: String(value ?? "—"),
+              })
+            )
+          );
+        }
+      }
+      renderSelfTelemetry(meta);
+
+      const selfTelemetrySection = el(
+        "section",
+        {
+          className: "card settings-section",
+          dataset: { settingsSection: "self-telemetry" },
+        },
+        el("div", { className: "card-header" }, selfTelTitleEl, selfTelBadgeSlot),
+        selfTelGrid
       );
 
       // -----------------------------------------------------------------------
@@ -675,6 +756,9 @@ export function openSettingsModal() {
         if (headerTitle) headerTitle.textContent = t("settings.title");
         if (headerSub) headerSub.textContent = t("settings.subtitle");
         serverTitleEl.textContent = t("settings.serverProfile");
+        selfTelTitleEl.textContent = t("settings.selfTelemetry");
+        refreshSelfTelBtn.textContent = t("settings.refreshTelemetry");
+        renderSelfTelemetry(getState().meta || null);
         advisorTitleEl.textContent = t("settings.advisorThresholds");
         consoleTitleEl.textContent = t("settings.consolePrefs");
         appearanceTitleEl.textContent = t("settings.appearance");
@@ -756,6 +840,7 @@ export function openSettingsModal() {
           syncAppearanceControls(nextState);
         } else if (reason === "meta" || reason === "cluster-switch") {
           renderServerProfile(nextState.meta || null);
+          renderSelfTelemetry(nextState.meta || null);
           renderMaintenanceSection(nextState.meta || null);
           const merged = mergeEffectivePrefs(loadStoredPrefs(), nextState.meta || null);
           syncAdvisorHints(merged.serverDefaults);
@@ -833,6 +918,7 @@ export function openSettingsModal() {
         statusRow,
         errorBannerEl,
         serverSection,
+        selfTelemetrySection,
         maintenanceSection,
         advisorSection,
         consoleSection,

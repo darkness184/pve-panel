@@ -243,6 +243,7 @@ async fn run_doctor_cli(config: AppConfig, args: DoctorArgs) -> Result<(), Strin
 
 #[tokio::main]
 async fn main() {
+    pve_panel::telemetry::init_process_clock();
     install_ring_crypto_provider();
 
     let cli = CliArgs::parse();

@@ -17,10 +17,10 @@ export PVE_PANEL_VERSION="${PVE_PANEL_VERSION:-latest}"
 
 # Standard community-scripts LXC container metadata
 export APP="pve-panel"
-export var_tags="${var_tags:-proxmox;panel;management;rust}"
-export var_cpu="${var_cpu:-2}"
-export var_ram="${var_ram:-512}"
-export var_disk="${var_disk:-4}"
+export var_tags="${var_tags:-pve-panel;proxmox;management;rust}"
+export var_cpu="${var_cpu:-1}"
+export var_ram="${var_ram:-256}"
+export var_disk="${var_disk:-2}"
 export var_os="${var_os:-debian}"
 export var_version="${var_version:-12}"
 export var_unprivileged="${var_unprivileged:-1}"
@@ -32,6 +32,8 @@ export var_pve_url="${var_pve_url:-}"
 export var_profile="${var_profile:-}"
 export var_public_mode="${var_public_mode:-}"
 export var_insecure="${var_insecure:-false}"
+export var_trusted_proxies="${var_trusted_proxies:-${PVE_PANEL_TRUSTED_PROXIES:-}}"
+export var_public_origins="${var_public_origins:-${PVE_PANEL_PUBLIC_ORIGINS:-}}"
 export var_token="${var_token:-${PVE_PANEL_TOKEN:-}}"
 export var_panel_password="${var_panel_password:-${PVE_PANEL_PANEL_PASSWORD:-}}"
 
@@ -56,9 +58,9 @@ Options:
   -h, --help        Show this help text and exit (requires neither root nor network)
 
 Container Metadata Environment Variables:
-  var_cpu           vCPU cores for LXC CT (default: 2)
-  var_ram           RAM in MiB for LXC CT (default: 512)
-  var_disk          Root disk size in GiB (default: 4)
+  var_cpu           vCPU cores for LXC CT (default: 1)
+  var_ram           RAM in MiB for LXC CT (default: 256)
+  var_disk          Root disk size in GiB (default: 2)
   var_os            Container OS template (default: debian)
   var_version       Container OS version (default: 12)
   var_unprivileged  1 = unprivileged CT (default: 1)
@@ -71,6 +73,8 @@ pve-panel Configuration Environment Variables:
   var_bind          Listen IP inside the container (default: 0.0.0.0)
   var_port          Listen TCP port 1..65535 (default: 8007)
   var_insecure      Accept self-signed upstream PVE TLS cert ("true" or "false", default: false)
+  var_trusted_proxies Optional comma-separated reverse-proxy IPs/CIDRs
+  var_public_origins  Optional comma-separated allowed external browser origins
   var_token         Optional PVE API token for Mode B Appliance Mode (stored 0600 in token file)
   var_panel_password Optional panel login password in Mode B Appliance Mode
 
@@ -276,7 +280,7 @@ configure_panel_vars() {
   validate_ip "${var_bind}"
   validate_port "${var_port}"
 
-  export var_profile var_public_mode var_pve_url var_bind var_port var_insecure
+  export var_profile var_public_mode var_pve_url var_bind var_port var_insecure var_trusted_proxies var_public_origins
 }
 
 detect_asset_name() {
@@ -461,8 +465,8 @@ main() {
     fi
   else
     msg_error "community-scripts build.func runtime is not loaded (start/build_container unavailable)."
-    msg_info "To create a container via community-scripts, set COMMUNITY_SCRIPTS_BUILD_FUNC=/path/to/misc/build.func"
-    msg_info "or run install/pve-panel-install.sh directly inside an existing Debian/Ubuntu LXC container."
+    msg_info "To provision an isolated LXC standalone on Proxmox VE 8/9 without build.func, run deploy/create-lxc.sh"
+    msg_info "or set COMMUNITY_SCRIPTS_BUILD_FUNC=/path/to/misc/build.func, or run install/pve-panel-install.sh inside an existing CT."
     return 1
   fi
 }

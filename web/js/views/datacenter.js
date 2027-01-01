@@ -26,7 +26,7 @@ import {
 } from "../lib/api.js";
 import { createAdvisorInsightsCard, createAdvisorSummaryBanner } from "../lib/advisor.js";
 import { t } from "../lib/i18n.js";
-import { resolveBrandTitle } from "../lib/prefs.js";
+import { formatSelfTelemetrySummary, resolveBrandTitle } from "../lib/prefs.js";
 import { renderPbsProtectionBadge } from "./storage.js";
 import {
   badge,
@@ -5735,8 +5735,9 @@ function mountCompatTab(container, state) {
   let revealedTimer = null;
   const meta = state.meta;
   const caps = meta?.capabilities;
+  const selfTel = formatSelfTelemetrySummary(meta);
   const rows = [
-    ["Panel Version", `${resolveBrandTitle(meta)} v${meta?.panel?.version || "0.1.0"}`],
+    ["Panel Version", `${resolveBrandTitle(meta)} v${meta?.panel?.version || "0.2.0"}`],
     ["Auth Mode", `${state.auth.mode}${meta?.mock_pve ? " (--mock-pve simulator)" : ""}`],
     ["Active Upstream", state.snapshot.failover?.active_url || meta?.failover?.active_url || "—"],
     ["Failover Rotations", String(state.snapshot.failover?.failover_count ?? 0)],
@@ -5975,8 +5976,32 @@ function mountCompatTab(container, state) {
     joinSecretBox
   );
 
+  const selfTelTable = el("table", { className: "kv-table" });
+  for (const [k, v, ds] of [
+    [t("settings.runtimeMode"), selfTel.runtimeMode, { compatSelfRuntime: selfTel.runtimeMode }],
+    [t("settings.rssMemory"), selfTel.rssText, { compatSelfRss: selfTel.rssText }],
+    [t("settings.processPid"), selfTel.pidText, { compatSelfPid: selfTel.pidText }],
+    [t("settings.panelUptime"), selfTel.uptimeText, { compatSelfUptime: selfTel.uptimeText }],
+  ]) {
+    selfTelTable.appendChild(
+      el("tr", {}, el("th", { text: k }), el("td", { className: "mono", dataset: ds, text: v }))
+    );
+  }
+  const selfTelemetryCard = el(
+    "div",
+    { className: "card", dataset: { compatSelfTelemetry: "1" } },
+    el(
+      "div",
+      { className: "card-header" },
+      el("h3", { className: "card-title", text: t("settings.selfTelemetry") }),
+      badge(selfTel.runtimeMode, selfTel.runtimeVariant)
+    ),
+    selfTelTable
+  );
+
   clear(container);
   container.append(
+    selfTelemetryCard,
     el(
       "div",
       { className: "card" },

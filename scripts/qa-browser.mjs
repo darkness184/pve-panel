@@ -2732,8 +2732,213 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         );
         await cdp.closeAllModals();
 
-        // Fit Scene & Auto-Rotate toggle
+        // v0.2.0 G1: Verify Living Stellar Cosmos default lens, reactor suns, moonlets, asteroids & storage arcs
+        const cosmosInit = await cdp.evalJs(`(() => {
+          const inst = window.__pvePanelDiagnostics?.()?.prism3d?.instances?.[0] || null;
+          return {
+            lens: inst?.lens || "",
+            rendererBackend: inst?.rendererBackend || "",
+            reactorSunCount: inst?.reactorSunCount || 0,
+            storageArcCount: inst?.storageArcCount || 0,
+            moonletCount: inst?.moonletCount || 0,
+            asteroidCount: inst?.asteroidCount || 0,
+            hasStageCosmosClass: Boolean(document.querySelector("#workspace .prism-stage.is-lens-cosmos")),
+          };
+        })()`);
+        if (
+          cosmosInit.lens !== "cosmos" ||
+          !["webgl2", "canvas2d"].includes(cosmosInit.rendererBackend) ||
+          cosmosInit.reactorSunCount !== 2 ||
+          cosmosInit.storageArcCount < 1 ||
+          cosmosInit.asteroidCount < 1 ||
+          !cosmosInit.hasStageCosmosClass
+        ) {
+          throw new Error(`v0.2.0 Stellar Cosmos default lens init failed: ${JSON.stringify(cosmosInit)}`);
+        }
+
+        // Fit Scene & v0.2.0 Camera / Right-Drag Pan / Stationary Radial Menu / Zoom-to-Cursor / Fly-To Lock / HUD / Fullscreen / Lens Switch
         await cdp.clickSelector('#workspace button[data-prism-action="fit"]', "W3-1 Fit Scene");
+        await sleep(160);
+
+        // 1. Right-drag pan suppresses contextmenu AND does NOT open radial actions menu
+        const rightDragRes = await cdp.evalJs(`(() => {
+          const canvas = document.querySelector("#workspace canvas.prism-canvas");
+          const rect = canvas.getBoundingClientRect();
+          const before = window.__pvePanelDiagnostics().prism3d.instances[0].camera;
+          const sx = rect.left + rect.width * 0.5;
+          const sy = rect.top + rect.height * 0.5;
+          canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 21, button: 2, buttons: 2, pointerType: "mouse", clientX: sx, clientY: sy, bubbles: true }));
+          canvas.dispatchEvent(new PointerEvent("pointermove", { pointerId: 21, button: 2, buttons: 2, pointerType: "mouse", clientX: sx + 84, clientY: sy + 36, bubbles: true }));
+          canvas.dispatchEvent(new PointerEvent("pointerup", { pointerId: 21, button: 2, buttons: 0, pointerType: "mouse", clientX: sx + 84, clientY: sy + 36, bubbles: true }));
+          const ctxEv = new MouseEvent("contextmenu", { button: 2, clientX: sx + 84, clientY: sy + 36, bubbles: true, cancelable: true });
+          canvas.dispatchEvent(ctxEv);
+          const afterInst = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const panDelta = Math.hypot(
+            afterInst.camera.targetX - before.targetX,
+            afterInst.camera.targetY - before.targetY,
+            afterInst.camera.targetZ - before.targetZ
+          );
+          return {
+            panDelta,
+            contextMenuPrevented: ctxEv.defaultPrevented,
+            radialMenuOpen: afterInst.radialMenuOpen,
+          };
+        })()`);
+        if (
+          !(rightDragRes.panDelta > 5) ||
+          !rightDragRes.contextMenuPrevented ||
+          rightDragRes.radialMenuOpen !== false
+        ) {
+          throw new Error(`v0.2.0 right-drag pan check failed: ${JSON.stringify(rightDragRes)}`);
+        }
+
+        // 2. Stationary right-click on VM 100 opens Radial Actions Menu and suppresses browser contextmenu
+        await cdp.clickSelector('#workspace button[data-prism-action="fit"]', "v0.2.0 Fit before radial check");
+        await sleep(140);
+        const radialRes = await cdp.evalJs(`(() => {
+          const canvas = document.querySelector("#workspace canvas.prism-canvas");
+          const rect = canvas.getBoundingClientRect();
+          const diag = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const p100 = diag.projectedPrisms.find((p) => p.id === "qemu/100");
+          if (!p100) return { ok: false, reason: "missing qemu/100" };
+          const cx = rect.left + p100.topCenterX;
+          const cy = rect.top + p100.topCenterY;
+          canvas.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 22, button: 2, buttons: 2, pointerType: "mouse", clientX: cx, clientY: cy, bubbles: true }));
+          canvas.dispatchEvent(new PointerEvent("pointerup", { pointerId: 22, button: 2, buttons: 0, pointerType: "mouse", clientX: cx, clientY: cy, bubbles: true }));
+          const ctxEv = new MouseEvent("contextmenu", { button: 2, clientX: cx, clientY: cy, bubbles: true, cancelable: true });
+          canvas.dispatchEvent(ctxEv);
+          const afterInst = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const radialEl = document.querySelector('#workspace [data-prism-radial="1"]');
+          const actionCount = radialEl ? radialEl.querySelectorAll("button[data-prism-radial-action]").length : 0;
+          return {
+            ok: Boolean(ctxEv.defaultPrevented && afterInst.radialMenuOpen && radialEl && !radialEl.hidden && actionCount >= 4),
+            contextMenuPrevented: ctxEv.defaultPrevented,
+            radialMenuOpen: afterInst.radialMenuOpen,
+            radialTargetId: afterInst.radialMenuTargetId,
+            actionCount,
+          };
+        })()`);
+        if (!radialRes.ok) {
+          throw new Error(`v0.2.0 stationary right-click Radial Actions Menu failed: ${JSON.stringify(radialRes)}`);
+        }
+        await cdp.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        await sleep(80);
+        const radialClosed = await cdp.evalJs(`window.__pvePanelDiagnostics().prism3d.instances[0].radialMenuOpen === false`);
+        if (!radialClosed) {
+          throw new Error("v0.2.0 Radial Actions Menu did not close on Escape");
+        }
+
+        // 3. Wheel zoom-to-cursor
+        const zoomRes = await cdp.evalJs(`(() => {
+          const canvas = document.querySelector("#workspace canvas.prism-canvas");
+          const rect = canvas.getBoundingClientRect();
+          const before = window.__pvePanelDiagnostics().prism3d.instances[0].camera;
+          canvas.dispatchEvent(new WheelEvent("wheel", {
+            deltaY: -240,
+            clientX: rect.left + rect.width * 0.78,
+            clientY: rect.top + rect.height * 0.25,
+            bubbles: true,
+            cancelable: true,
+          }));
+          const after = window.__pvePanelDiagnostics().prism3d.instances[0].camera;
+          return {
+            beforeZoom: before.zoom,
+            afterZoom: after.zoom,
+            panShift: Math.hypot(after.panX - before.panX, after.panY - before.panY),
+          };
+        })()`);
+        if (!(zoomRes.afterZoom > zoomRes.beforeZoom)) {
+          throw new Error(`v0.2.0 wheel zoom-to-cursor failed: ${JSON.stringify(zoomRes)}`);
+        }
+
+        // 4. Double-click Fly-To target lock + Lock HUD + Escape unlock
+        await cdp.clickSelector('#workspace button[data-prism-action="fit"]', "v0.2.0 Fit before Fly-To");
+        await sleep(140);
+        const flyRes = await cdp.evalJs(`(() => {
+          const canvas = document.querySelector("#workspace canvas.prism-canvas");
+          const rect = canvas.getBoundingClientRect();
+          const diag = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const p100 = diag.projectedPrisms.find((p) => p.id === "qemu/100");
+          if (!p100) return { ok: false, reason: "missing qemu/100" };
+          canvas.dispatchEvent(new MouseEvent("dblclick", {
+            clientX: rect.left + p100.topCenterX,
+            clientY: rect.top + p100.topCenterY,
+            bubbles: true,
+          }));
+          const afterInst = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const lockHud = document.querySelector('#workspace [data-prism-lock-hud="1"]');
+          return {
+            ok: Boolean(
+              afterInst.flyToTargetId === "qemu/100" &&
+              lockHud &&
+              !lockHud.hidden &&
+              (lockHud.textContent || "").includes("k8s-cp-01")
+            ),
+            flyToTargetId: afterInst.flyToTargetId,
+            lockText: lockHud?.textContent || "",
+          };
+        })()`);
+        if (!flyRes.ok) {
+          throw new Error(`v0.2.0 double-click Fly-To target lock failed: ${JSON.stringify(flyRes)}`);
+        }
+        await cdp.evalJs(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+        await sleep(100);
+        const unlockedOk = await cdp.evalJs(`(() => {
+          const inst = window.__pvePanelDiagnostics().prism3d.instances[0];
+          const lockHud = document.querySelector('#workspace [data-prism-lock-hud="1"]');
+          return inst.flyToTargetId === null && Boolean(lockHud?.hidden);
+        })()`);
+        if (!unlockedOk) {
+          throw new Error("v0.2.0 Escape did not unlock Fly-To target lock");
+        }
+
+        // 5. H HUD Toggle & Theater/Native Fullscreen Toggle
+        const hudFsRes = await cdp.evalJs(`(() => {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true }));
+          const hiddenState = window.__pvePanelDiagnostics().prism3d.instances[0].hudVisible;
+          const hasHiddenClass = Boolean(document.querySelector("#workspace .prism-matrix-root.is-hud-hidden"));
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "h", bubbles: true }));
+          const restoredState = window.__pvePanelDiagnostics().prism3d.instances[0].hudVisible;
+          return { hiddenState, hasHiddenClass, restoredState };
+        })()`);
+        if (hudFsRes.hiddenState !== false || !hudFsRes.hasHiddenClass || hudFsRes.restoredState !== true) {
+          throw new Error(`v0.2.0 H HUD toggle failed: ${JSON.stringify(hudFsRes)}`);
+        }
+
+        await cdp.clickSelector('#workspace button[data-prism-action="fullscreen"]', "v0.2.0 enter Fullscreen");
+        await sleep(120);
+        const fsEntered = await cdp.evalJs(`window.__pvePanelDiagnostics().prism3d.instances[0].fullscreen === true`);
+        if (!fsEntered) {
+          throw new Error("v0.2.0 Fullscreen toggle did not enter native or theater fullscreen");
+        }
+        await cdp.clickSelector('#workspace button[data-prism-action="fullscreen"]', "v0.2.0 exit Fullscreen");
+        await sleep(120);
+        const fsExited = await cdp.evalJs(`window.__pvePanelDiagnostics().prism3d.instances[0].fullscreen === false`);
+        if (!fsExited) {
+          throw new Error("v0.2.0 Fullscreen toggle did not exit cleanly");
+        }
+
+        // 6. Stellar Cosmos <-> Basalt Cyber-Grid Lens Switcher
+        await cdp.clickSelector('#workspace button[data-prism-lens="basalt"]', "v0.2.0 switch to Basalt Cyber-Grid lens");
+        await sleep(120);
+        const basaltOk = await cdp.evalJs(`
+          window.__pvePanelDiagnostics().prism3d.instances[0].lens === "basalt" &&
+          Boolean(document.querySelector("#workspace .prism-stage.is-lens-basalt"))
+        `);
+        if (!basaltOk) {
+          throw new Error("v0.2.0 switch to Basalt Cyber-Grid lens failed");
+        }
+        await cdp.clickSelector('#workspace button[data-prism-lens="cosmos"]', "v0.2.0 switch back to Stellar Cosmos lens");
+        await sleep(120);
+        const cosmosBackOk = await cdp.evalJs(`
+          window.__pvePanelDiagnostics().prism3d.instances[0].lens === "cosmos" &&
+          Boolean(document.querySelector("#workspace .prism-stage.is-lens-cosmos"))
+        `);
+        if (!cosmosBackOk) {
+          throw new Error("v0.2.0 switch back to Stellar Cosmos lens failed");
+        }
+
+        await cdp.clickSelector('#workspace button[data-prism-action="fit"]', "v0.2.0 Fit before sleep check");
         await cdp.clickSelector('#workspace button[data-prism-action="autorotate"]', "W3-1 enable Auto-Rotate");
         await cdp.clickSelector('#workspace button[data-prism-action="autorotate"]', "W3-1 disable Auto-Rotate");
 
@@ -2748,6 +2953,7 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         await cdp.clickSelector('#workspace button[data-prism-action="particles"]', "W3-1 re-enable Energy Arcs");
 
         executedActions.push("w3-1-basalt-3d-matrix-hud-pip-drag-migrate-and-sleep");
+        executedActions.push("v020-stellar-cosmos-lens-camera-radial-flyto-fullscreen-hud");
       } else if (tabId === "advisor") {
         // Immediately after switching away from Datacenter -> 3D Matrix, assert rafActive === false!
         const afterLeave = await cdp.evalJs(`window.__pvePanelDiagnostics().prism3d`);
@@ -5540,11 +5746,12 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         8000
       );
 
-      // 5. Datacenter -> System -> Cluster & Compat -> Corosync Ring & Join Helper
+      // 5. Datacenter -> System -> Cluster & Compat -> Corosync Ring & Join Helper + v0.2.0 Self-Telemetry Card
       await clickWorkspaceTab("compat", "M2 datacenter compat & corosync");
       await cdp.waitFor(
-        `Boolean(document.querySelector('#workspace [data-corosync-panel="1"]'))`,
-        "M2 Corosync Ring & Join Helper rendered",
+        `Boolean(document.querySelector('#workspace [data-corosync-panel="1"]')) &&
+         Boolean(document.querySelector('#workspace [data-compat-self-telemetry="1"]'))`,
+        "M2 Corosync Ring & v0.2.0 Self-Telemetry Footprint card rendered",
         8000
       );
 
@@ -5641,7 +5848,44 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         "M2/M3 Settings language selector & Maintenance section rendered",
         6000
       );
-      // M3: Verify Config Schema v2 + Copy Redacted Diagnostics button inside Settings Modal
+      // M3 + v0.2.0: Verify Config Schema v2 + Self-Telemetry Footprint + Copy Redacted Diagnostics inside Settings Modal
+      const v020SelfTelCheck = await cdp.evalJs(`(async () => {
+        const sec = document.querySelector('#modal-root [data-settings-section="self-telemetry"]');
+        const modeText = (sec?.querySelector('[data-self-runtime-mode]')?.textContent || "").trim();
+        const rssText = (sec?.querySelector('[data-self-rss]')?.textContent || "").trim();
+        const pidText = (sec?.querySelector('[data-self-pid]')?.textContent || "").trim();
+        const uptimeText = (sec?.querySelector('[data-self-uptime]')?.textContent || "").trim();
+        const metaRes = await fetch("/api/meta");
+        const metaJson = await metaRes.json();
+        return {
+          hasSection: Boolean(sec),
+          modeText,
+          rssText,
+          pidText,
+          uptimeText,
+          metaRuntimeMode: metaJson?.runtime_mode || "",
+          metaPid: metaJson?.pid || 0,
+          metaUptime: typeof metaJson?.uptime_secs === "number" ? metaJson.uptime_secs : -1,
+          hasSelfObj: Boolean(metaJson?.self_telemetry && metaJson.self_telemetry.runtime_mode),
+        };
+      })()`);
+      if (
+        !v020SelfTelCheck.hasSection ||
+        !v020SelfTelCheck.modeText ||
+        !v020SelfTelCheck.rssText ||
+        !/^\d+$/.test(v020SelfTelCheck.pidText) ||
+        !v020SelfTelCheck.uptimeText ||
+        !["Unprivileged LXC", "Container", "Host Service"].includes(v020SelfTelCheck.metaRuntimeMode) ||
+        !(v020SelfTelCheck.metaPid > 0) ||
+        v020SelfTelCheck.metaUptime < 0 ||
+        !v020SelfTelCheck.hasSelfObj
+      ) {
+        throw new Error(`v0.2.0 Self-Telemetry Footprint check failed: ${JSON.stringify(v020SelfTelCheck)}`);
+      }
+      await cdp.clickSelector('#modal-root [data-settings-refresh-telemetry="1"]', "v0.2.0 Refresh Self-Telemetry");
+      await sleep(120);
+      executedActions.push("v020-self-telemetry-footprint-ui");
+
       const m3SchemaCheck = await cdp.evalJs(`({
         schema: document.querySelector('#modal-root [data-settings-config-schema]')?.dataset?.settingsConfigSchema || "",
         bannerHidden: Boolean(document.querySelector('#workspace-main [data-security-advisory-banner="1"]')?.hidden),
@@ -5761,6 +6005,11 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         await sleep(90);
         await cdp.clickSelector('#workspace button[data-prism-metric="allocated"]', "1920x1080 3D metric allocated");
         await sleep(90);
+        await cdp.clickSelector('#workspace button[data-prism-lens="basalt"]', "1920x1080 Basalt Cyber-Grid lens");
+        await sleep(100);
+        await checkOverflow("datacenter/matrix-basalt-lens", "1920x1080");
+        await cdp.clickSelector('#workspace button[data-prism-lens="cosmos"]', "1920x1080 Stellar Cosmos lens");
+        await sleep(100);
       } else if (resId === "datacenter" && tabId === "blueprints") {
         const rafStopped1920 = await cdp.evalJs(`window.__pvePanelDiagnostics?.()?.prism3d?.rafActive === false`);
         if (!rafStopped1920) {
@@ -5830,12 +6079,17 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
     await sleep(220);
     await checkOverflow("mobile-datacenter-fleet-galaxy", "390x844");
 
-    // Mobile Datacenter 3D Matrix
+    // Mobile Datacenter 3D Matrix (both Stellar Cosmos and Basalt Cyber-Grid lenses)
     await clickWorkspaceTab("matrix", "mobile datacenter 3D matrix");
     await verifyTabBarsGeometry("390x844", "datacenter/matrix", { isDatacenter: true });
     await cdp.waitFor(`Boolean(document.querySelector("#workspace canvas.prism-canvas"))`, "mobile 3D matrix canvas rendered", 8000);
     await sleep(180);
-    await checkOverflow("mobile-datacenter-3d-matrix", "390x844");
+    await checkOverflow("mobile-datacenter-3d-matrix-cosmos", "390x844");
+    await cdp.clickSelector('#workspace button[data-prism-lens="basalt"]', "mobile Basalt Cyber-Grid lens");
+    await sleep(140);
+    await checkOverflow("mobile-datacenter-3d-matrix-basalt", "390x844");
+    await cdp.clickSelector('#workspace button[data-prism-lens="cosmos"]', "mobile restore Stellar Cosmos lens");
+    await sleep(120);
 
     // Mobile Datacenter Blueprint Studio (and verify mobile 3D Matrix RAF stopped on leave + Export modal)
     await clickWorkspaceTab("blueprints", "mobile datacenter blueprints");

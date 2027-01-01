@@ -7,6 +7,7 @@ pub mod openapi;
 pub mod pve;
 pub mod routes;
 pub mod security;
+pub mod telemetry;
 pub mod tls;
 pub mod updater;
 pub mod web_assets;
@@ -26,6 +27,7 @@ use crate::pve::fleet::{
     ClusterSource, FleetRegistry, FleetRouterState, dispatch_router, fleet_router,
 };
 use crate::security::{SecurityLayerState, owasp_and_audit_middleware};
+use crate::telemetry::{SelfTelemetry, collect_self_telemetry};
 use crate::tls::TlsMode;
 use crate::updater::UpdateStatusReport;
 use crate::web_assets::{WebAssetsConfig, serve_web_asset};
@@ -240,6 +242,11 @@ pub struct MetaResponse {
     pub advisory_url: Option<String>,
     pub advisory_notes_summary: Option<String>,
     pub update_status: UpdateStatusReport,
+    pub runtime_mode: String,
+    pub pid: u32,
+    pub rss_memory_bytes: Option<u64>,
+    pub uptime_secs: u64,
+    pub self_telemetry: SelfTelemetry,
 }
 
 /// Formats `data_dir` for safe display in `/api/meta` without exposing host OS usernames.
@@ -298,6 +305,7 @@ async fn handle_meta(
     let update_status = state.mcp.updater.status_snapshot();
     let in_container = state.mcp.updater.in_container();
     let self_update_supported = state.mcp.updater.self_update_supported();
+    let self_telemetry = collect_self_telemetry();
 
     Ok(Json(MetaResponse {
         panel: PanelInfo {
@@ -356,6 +364,11 @@ async fn handle_meta(
         advisory_url: update_status.advisory_url.clone(),
         advisory_notes_summary: update_status.notes_summary.clone(),
         update_status,
+        runtime_mode: self_telemetry.runtime_mode.clone(),
+        pid: self_telemetry.pid,
+        rss_memory_bytes: self_telemetry.rss_memory_bytes,
+        uptime_secs: self_telemetry.uptime_secs,
+        self_telemetry,
     }))
 }
 

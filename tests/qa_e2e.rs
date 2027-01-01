@@ -10053,6 +10053,7 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
         .json()
         .await
         .unwrap();
+    assert_eq!(meta_json["panel"]["version"], "0.2.0");
     assert_eq!(meta_json["config_schema_version"], 2);
     assert_eq!(meta_json["security_advisory_required"], true);
     assert_eq!(meta_json["security_min_version"], "9.9.9");
@@ -10060,6 +10061,22 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
     assert_eq!(
         meta_json["advisory_url"],
         "https://github.com/darkness184/pve-panel/security/advisories/GHSA-m3-e2e"
+    );
+    assert!(matches!(
+        meta_json["runtime_mode"].as_str(),
+        Some("Unprivileged LXC" | "Container" | "Host Service")
+    ));
+    assert!(meta_json["pid"].as_u64().unwrap_or(0) > 0);
+    assert!(meta_json.get("rss_memory_bytes").is_some());
+    assert!(meta_json["uptime_secs"].is_u64());
+    assert_eq!(
+        meta_json["self_telemetry"]["runtime_mode"],
+        meta_json["runtime_mode"]
+    );
+    assert_eq!(meta_json["self_telemetry"]["pid"], meta_json["pid"]);
+    assert_eq!(
+        meta_json["self_telemetry"]["rss_memory_bytes"],
+        meta_json["rss_memory_bytes"]
     );
 
     // 2e. GET /api/system/diagnostics returns redacted JSON with zero secret/IP/hostname leaks
@@ -10084,7 +10101,19 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
     assert!(!diag_text.contains("mock-pve.local"));
     let diag_json: serde_json::Value = serde_json::from_str(&diag_text).unwrap();
     let diag_data = &diag_json["data"];
+    assert_eq!(diag_data["panel_version"], "0.2.0");
     assert_eq!(diag_data["config_schema_version"], 2);
+    assert!(matches!(
+        diag_data["runtime_mode"].as_str(),
+        Some("Unprivileged LXC" | "Container" | "Host Service")
+    ));
+    assert!(diag_data["pid"].as_u64().unwrap_or(0) > 0);
+    assert!(diag_data.get("rss_memory_bytes").is_some());
+    assert!(diag_data["uptime_secs"].is_u64());
+    assert_eq!(
+        diag_data["self_telemetry"]["runtime_mode"],
+        diag_data["runtime_mode"]
+    );
     assert!(!diag_data["clusters"].as_array().unwrap().is_empty());
     assert!(diag_data["mcp_tokens_summary"]["active_by_scope"].is_object());
 

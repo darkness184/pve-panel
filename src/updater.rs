@@ -1899,8 +1899,8 @@ mod tests {
         let pubkey_hex = hex::encode(kp.public_key().as_ref());
 
         let manifest_json = serde_json::json!({
-            "latest_version": "0.2.5",
-            "security_min_version": "0.2.0",
+            "latest_version": "9.9.5",
+            "security_min_version": "9.9.0",
             "cve_ids": ["CVE-2026-12345"],
             "advisory_url": "https://github.com/darkness184/pve-panel/security/advisories/GHSA-xxxx",
             "notes_summary": "Fixes critical auth bypass."
@@ -1940,7 +1940,7 @@ mod tests {
                                 StatusCode::FOUND,
                                 [(
                                     header::LOCATION,
-                                    HeaderValue::from_static("/releases/tag/v0.2.5"),
+                                    HeaderValue::from_static("/releases/tag/v9.9.5"),
                                 )],
                             )
                         }
@@ -1956,7 +1956,7 @@ mod tests {
                                 StatusCode::FOUND,
                                 [(
                                     header::LOCATION,
-                                    HeaderValue::from_static("/releases/tag/v0.2.5"),
+                                    HeaderValue::from_static("/releases/tag/v9.9.5"),
                                 )],
                             )
                         }
@@ -1964,7 +1964,7 @@ mod tests {
                 }),
             )
             .route(
-                "/releases/tag/v0.2.5",
+                "/releases/tag/v9.9.5",
                 get(move || {
                     let th = Arc::clone(&th);
                     async move {
@@ -1978,14 +1978,14 @@ mod tests {
                 get(move || async move { (StatusCode::OK, atom_xml) }),
             )
             .route(
-                "/releases/download/v0.2.5/release-manifest.json",
+                "/releases/download/v9.9.5/release-manifest.json",
                 get(move || {
                     let mb = mb.clone();
                     async move { (StatusCode::OK, mb) }
                 }),
             )
             .route(
-                "/releases/download/v0.2.5/release-manifest.json.sig",
+                "/releases/download/v9.9.5/release-manifest.json.sig",
                 get(move || {
                     let ms = ms.clone();
                     async move { (StatusCode::OK, ms) }
@@ -2021,10 +2021,10 @@ mod tests {
         );
         assert!(mgr.is_auto_check_enabled());
         let rep1 = mgr.check_now(false).await;
-        assert_eq!(rep1.latest_version.as_deref(), Some("0.2.5"));
+        assert_eq!(rep1.latest_version.as_deref(), Some("9.9.5"));
         assert!(rep1.update_available);
         assert!(rep1.security_advisory_required);
-        assert_eq!(rep1.security_min_version.as_deref(), Some("0.2.0"));
+        assert_eq!(rep1.security_min_version.as_deref(), Some("9.9.0"));
         assert_eq!(rep1.cve_ids, vec!["CVE-2026-12345"]);
         assert!(rep1.manifest_verified);
         assert_eq!(
@@ -2037,7 +2037,7 @@ mod tests {
 
         // 2. Within 6h window, check_now(false) uses cache without extra HTTP hit
         let rep_cached = mgr.check_now(false).await;
-        assert_eq!(rep_cached.latest_version.as_deref(), Some("0.2.5"));
+        assert_eq!(rep_cached.latest_version.as_deref(), Some("9.9.5"));
         assert_eq!(latest_hits.load(AtomicOrdering::SeqCst), 1);
 
         // 3. Advance clock past 6h (21,601s) -> refreshes from upstream

@@ -4134,4 +4134,183 @@ function sleep(ms) {
   }
 }
 
+// =============================================================================
+// 26. v0.2.0 — Living Stellar Cosmos 3D Engine & Self-Telemetry Unit Tests
+// =============================================================================
+{
+  const prismMod = await import("../web/js/ui/prism-3d.js");
+  const prefsMod = await import("../web/js/lib/prefs.js");
+  const i18nMod = await import("../web/js/lib/i18n.js");
+
+  // 26a. Lens modes & Reactor Sun thermal/CPU appearance
+  assert.deepEqual(
+    prismMod.LENS_MODES.map((m) => m.id),
+    ["cosmos", "basalt"]
+  );
+  const coolSun = prismMod.computeReactorSunAppearance({
+    cpu: 0.15,
+    status: "online",
+    sensors: { available: true, hottest_celsius: 46.0, power_watts: 38.5 },
+  });
+  const hotSun = prismMod.computeReactorSunAppearance({
+    cpu: 0.88,
+    status: "online",
+    sensors: { available: true, hottest_celsius: 88.4, power_watts: 142.0 },
+  });
+  assert.equal(coolSun.thermalTempC, 46.0);
+  assert.equal(coolSun.powerWatts, 38.5);
+  assert.equal(coolSun.heatLevel, "ok");
+  assert.equal(hotSun.thermalTempC, 88.4);
+  assert.equal(hotSun.powerWatts, 142.0);
+  assert.equal(hotSun.heatLevel, "err");
+  assert.ok(hotSun.coronaScale > coolSun.coronaScale, "Hotter/busier reactor sun should have larger corona");
+  assert.notEqual(coolSun.rimHex, hotSun.rimHex);
+
+  // 26b. Stellar Cosmos scene builder (Reactor Suns, orbiting guests, snapshot moonlets, stopped asteroids, storage arcs, I/O beams)
+  const cosmosNodes = [
+    { id: "node/pve-01", type: "node", node: "pve-01", status: "online", cpu: 0.32, maxcpu: 16, mem: 24e9, maxmem: 64e9, sensors: { available: true, hottest_celsius: 58.5, power_watts: 64.2 } },
+    { id: "node/pve-02", type: "node", node: "pve-02", status: "online", cpu: 0.65, maxcpu: 16, mem: 48e9, maxmem: 64e9, sensors: { available: true, hottest_celsius: 76.2, power_watts: 98.4 } },
+  ];
+  const cosmosGuests = [
+    { id: "qemu/100", type: "qemu", vmid: 100, node: "pve-01", name: "k8s-cp-01", status: "running", cpu: 0.42, maxcpu: 8, mem: 12e9, maxmem: 16e9, diskread: 12e6, diskwrite: 8e6, netin: 4e6, netout: 3e6 },
+    { id: "lxc/200", type: "lxc", vmid: 200, node: "pve-01", name: "edge-proxy", status: "running", cpu: 0.12, maxcpu: 2, mem: 1e9, maxmem: 2e9, diskread: 1e6, diskwrite: 1e6, netin: 2e6, netout: 2e6 },
+    { id: "qemu/109", type: "qemu", vmid: 109, node: "pve-02", name: "cold-archive", status: "stopped", cpu: 0, maxcpu: 4, mem: 0, maxmem: 8e9 },
+  ];
+  const cosmosStorages = [
+    { id: "storage/pve-01/local-nvme", type: "storage", node: "pve-01", storage: "local-nvme", status: "available", disk: 400e9, maxdisk: 1e12, content: "images,rootdir" },
+    { id: "storage/pve-02/pbs-backup", type: "storage", node: "pve-02", storage: "pbs-backup", status: "available", disk: 1.2e12, maxdisk: 4e12, content: "backup" },
+  ];
+  const cosmosSnapshots = { "qemu/100": 2 };
+  const cosmosScene = prismMod.buildStellarCosmosScene({
+    nodes: cosmosNodes,
+    guests: cosmosGuests,
+    storages: cosmosStorages,
+    snapshotCountsByGuestId: cosmosSnapshots,
+    metricMode: "cpu",
+  });
+  assert.equal(cosmosScene.reactorSuns.length, 2);
+  assert.equal(cosmosScene.islands.length, 2);
+  assert.ok(cosmosScene.moonlets.length >= 2, "VM 100 with 2 snapshots must generate >=2 moonlets");
+  assert.ok(cosmosScene.storageArcs.length >= 2, "Each node storage must emit a capacity arc");
+  assert.ok(cosmosScene.ioBeams.length >= 1, "Active disk/net I/O guest must emit plasma I/O beam");
+  const stoppedPrism = cosmosScene.prismsById.get("qemu/109");
+  assert.equal(stoppedPrism?.isAsteroid, true, "Stopped guest must be classified as outer-belt asteroid");
+
+  // 26c. Multi-cluster Stellar Galaxy builder
+  const galaxyStellar = prismMod.buildGalaxyStellarScene(
+    [
+      { id: "c1", name: "DC-1", nodes: [cosmosNodes[0]], guests: [cosmosGuests[0]], storages: [cosmosStorages[0]] },
+      { id: "c2", name: "DC-2", nodes: [cosmosNodes[1]], guests: [cosmosGuests[2]], storages: [cosmosStorages[1]] },
+    ],
+    { snapshotCountsByGuestId: cosmosSnapshots }
+  );
+  assert.equal(galaxyStellar.archipelagos.length, 2);
+  assert.equal(galaxyStellar.reactorSuns.length, 2);
+  assert.ok(galaxyStellar.prismsById.has("c1:qemu/100"));
+  assert.ok(galaxyStellar.prismsById.has("c2:qemu/109"));
+
+  // 26d. Camera zoom-to-cursor, pan, inertia physics, Fly-To convergence, and contextmenu rule
+  const baseCam = prismMod.createDefaultCamera();
+  const vp = { width: 1000, height: 600 };
+  const zoomedCam = prismMod.zoomCameraAtPoint(baseCam, vp, { x: 820, y: 140 }, 1.35);
+  assert.ok(zoomedCam.zoom > baseCam.zoom, "zoomCameraAtPoint must increase zoom");
+  assert.ok(
+    Math.hypot(zoomedCam.panX - baseCam.panX, zoomedCam.panY - baseCam.panY) > 1,
+    "Off-center zoomCameraAtPoint must shift pan toward cursor"
+  );
+
+  const pannedCam = prismMod.panCameraByScreenDelta(baseCam, vp, 100, -50);
+  const worldPanDelta = Math.hypot(
+    pannedCam.targetX - baseCam.targetX,
+    pannedCam.targetY - baseCam.targetY,
+    pannedCam.targetZ - baseCam.targetZ
+  );
+  assert.ok(worldPanDelta > 10, `Expected 3D world pan delta > 10, got ${worldPanDelta}`);
+
+  const camState = {
+    camera: prismMod.createDefaultCamera(),
+    velYaw: 0.08,
+    velPitch: -0.04,
+    velTargetX: 0,
+    velTargetY: 0,
+    velTargetZ: 0,
+  };
+  let moved = prismMod.stepCameraPhysics(camState, 1, null);
+  assert.equal(moved, true);
+  assert.ok(Math.abs(camState.velYaw) < 0.08, "Angular inertia must damp each step");
+  for (let i = 0; i < 120; i++) {
+    moved = prismMod.stepCameraPhysics(camState, 1, null);
+  }
+  assert.equal(moved, false, "Camera inertia must settle completely to rest");
+
+  // Fly-To target convergence
+  const flyState = {
+    camera: prismMod.createDefaultCamera({ distance: 700 }),
+    velYaw: 0,
+    velPitch: 0,
+    velTargetX: 0,
+    velTargetY: 0,
+    velTargetZ: 0,
+    flyDistance: 340,
+  };
+  for (let i = 0; i < 90; i++) {
+    prismMod.stepCameraPhysics(flyState, 1, { x: 120, y: 40, z: -80 });
+  }
+  assert.ok(Math.abs(flyState.camera.targetX - 120) < 2, "Fly-To should converge on lock target X");
+  assert.ok(Math.abs(flyState.camera.targetZ - -80) < 2, "Fly-To should converge on lock target Z");
+  assert.ok(Math.abs(flyState.camera.distance - 340) < 2, "Fly-To should converge on flyDistance");
+
+  // Context menu suppression rule: ONLY suppress on right-drag
+  assert.equal(prismMod.shouldSuppressContextMenu({ rightButtonDownMoved: true }), true);
+  assert.equal(prismMod.shouldSuppressContextMenu({ rightButtonDownMoved: false }), false);
+  assert.equal(prismMod.shouldSuppressContextMenu({}), false);
+
+  // 26e. Self-telemetry formatting & EN/VI v0.2.0 keys
+  const telSummary = prefsMod.formatSelfTelemetrySummary({
+    runtime_mode: "Unprivileged LXC",
+    pid: 4242,
+    rss_memory_bytes: 24 * 1024 * 1024,
+    uptime_secs: 3665,
+  });
+  assert.equal(telSummary.runtimeMode, "Unprivileged LXC");
+  assert.equal(telSummary.runtimeVariant, "ok");
+  assert.equal(telSummary.pidText, "4242");
+  assert.ok(telSummary.rssText.includes("24"), `Expected 24 MiB RSS, got ${telSummary.rssText}`);
+  assert.ok(telSummary.uptimeText.includes("1h 1m"), `Expected 1h 1m uptime, got ${telSummary.uptimeText}`);
+
+  const telNoRss = prefsMod.formatSelfTelemetrySummary({
+    runtime_mode: "Host Service",
+    pid: 77,
+    rss_memory_bytes: null,
+    uptime_secs: 45,
+  });
+  assert.equal(telNoRss.runtimeMode, "Host Service");
+  assert.equal(telNoRss.uptimeText, "45s");
+  assert.ok(telNoRss.rssText.length > 0);
+
+  try {
+    for (const key of [
+      "prism.lensCosmos",
+      "prism.lensBasalt",
+      "prism.fullscreen",
+      "prism.hudToggle",
+      "settings.selfTelemetry",
+      "settings.runtimeMode",
+      "settings.rssMemory",
+      "settings.processPid",
+      "settings.panelUptime",
+      "settings.refreshTelemetry",
+    ]) {
+      i18nMod.setLocale("en");
+      const enVal = i18nMod.t(key);
+      assert.ok(typeof enVal === "string" && enVal.length > 0 && enVal !== key, `Missing EN key ${key}`);
+      i18nMod.setLocale("vi");
+      const viVal = i18nMod.t(key);
+      assert.ok(typeof viVal === "string" && viVal.length > 0 && viVal !== key, `Missing VI key ${key}`);
+    }
+  } finally {
+    i18nMod.resetLocale();
+  }
+}
+
 console.log("STAGE10_FRONTEND_UNIT_TESTS_PASS");

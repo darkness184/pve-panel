@@ -962,6 +962,12 @@ export function getAdvisorState() {
   };
 }
 
+export function getAdvisorGuestDetails() {
+  return Array.isArray(advisorApiData?.guest_details)
+    ? advisorApiData.guest_details
+    : [];
+}
+
 export function subscribeAdvisor(listener) {
   advisorListeners.add(listener);
   listener(getAdvisorState());

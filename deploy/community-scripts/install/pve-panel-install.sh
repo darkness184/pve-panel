@@ -41,6 +41,9 @@ var_pve_url="${var_pve_url:-${PVE_PANEL_PVE_URL:-}}"
 var_profile="${var_profile:-${PVE_PANEL_PROFILE:-}}"
 var_public_mode="${var_public_mode:-${PVE_PANEL_PUBLIC_MODE:-}}"
 var_insecure="${var_insecure:-${PVE_PANEL_INSECURE:-false}}"
+var_trusted_proxies="${var_trusted_proxies:-${PVE_PANEL_TRUSTED_PROXIES:-}}"
+var_public_origins="${var_public_origins:-${PVE_PANEL_PUBLIC_ORIGINS:-}}"
+var_ca_cert="${var_ca_cert:-${PVE_PANEL_CA_CERT:-}}"
 var_token="${var_token:-${PVE_PANEL_TOKEN:-}}"
 var_panel_password="${var_panel_password:-${PVE_PANEL_PANEL_PASSWORD:-}}"
 var_brand_title="${var_brand_title:-${PVE_PANEL_BRAND_TITLE:-PVE Panel}}"
@@ -115,6 +118,9 @@ Environment Variables:
   var_bind                    Listen IP address (default: 0.0.0.0)
   var_port                    Listen TCP port 1..65535 (default: 8007)
   var_insecure                Accept self-signed upstream PVE TLS ("true"|"false", default: false)
+  var_trusted_proxies         Optional comma-separated reverse-proxy IPs/CIDRs
+  var_public_origins          Optional comma-separated allowed external browser origins
+  var_ca_cert                 Optional PEM CA bundle path for upstream PVE TLS verification
   var_token / PVE_PANEL_TOKEN Optional PVE API token for Mode B (written 0600 to /etc/pve-panel/token)
   var_panel_password          Optional Mode B panel password (written to 0600 config.toml)
   var_brand_title             Optional custom panel brand title (default: "PVE Panel")
@@ -150,6 +156,38 @@ toml_escape() {
   local escaped="${raw//\\/\\\\}"
   escaped="${escaped//\"/\\\"}"
   printf '%s' "${escaped}"
+}
+
+csv_to_toml_array() {
+  local csv="${1:-}"
+  if [[ -z "${csv}" ]]; then
+    return 0
+  fi
+  local items=()
+  local raw_item=""
+  local trimmed=""
+  local escaped=""
+  IFS=',' read -r -a items <<< "${csv}"
+  local out="["
+  local first="true"
+  for raw_item in "${items[@]+"${items[@]}"}"; do
+    trimmed="${raw_item#"${raw_item%%[![:space:]]*}"}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    if [[ -z "${trimmed}" ]]; then
+      continue
+    fi
+    escaped="$(toml_escape "${trimmed}")"
+    if [[ "${first}" == "true" ]]; then
+      out="${out}\"${escaped}\""
+      first="false"
+    else
+      out="${out}, \"${escaped}\""
+    fi
+  done
+  out="${out}]"
+  if [[ "${first}" == "false" ]]; then
+    printf '%s' "${out}"
+  fi
 }
 
 validate_port() {
@@ -546,6 +584,31 @@ write_config_toml() {
 # tls_key = \"/etc/pve-panel/tls/privkey.pem\""
   fi
 
+  local ca_line="# ca_cert = \"/etc/pve-panel/pve-root-ca.pem\""
+  if [[ -n "${var_ca_cert}" ]]; then
+    local escaped_ca
+    escaped_ca="$(toml_escape "${var_ca_cert}")"
+    ca_line="ca_cert = \"${escaped_ca}\""
+  fi
+
+  local tp_line="# trusted_proxies = []"
+  if [[ -n "${var_trusted_proxies}" ]]; then
+    local tp_arr
+    tp_arr="$(csv_to_toml_array "${var_trusted_proxies}")"
+    if [[ -n "${tp_arr}" ]]; then
+      tp_line="trusted_proxies = ${tp_arr}"
+    fi
+  fi
+
+  local po_line="# public_origins = []"
+  if [[ -n "${var_public_origins}" ]]; then
+    local po_arr
+    po_arr="$(csv_to_toml_array "${var_public_origins}")"
+    if [[ -n "${po_arr}" ]]; then
+      po_line="public_origins = ${po_arr}"
+    fi
+  fi
+
   (
     umask 0077
     install -m 0600 /dev/null "${target_cfg}"
@@ -564,8 +627,12 @@ brand_title = "${escaped_brand}"
 data_dir = "${DATA_DIR}"
 
 pve_urls = ["${escaped_url}"]
+${ca_line}
 insecure = ${var_insecure}
 use_system_proxy = false
+
+${tp_line}
+${po_line}
 
 ${token_line}
 ${password_line}

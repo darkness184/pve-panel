@@ -8,16 +8,18 @@ This guide documents how `pve-panel`'s installer scripts map to the upstream `co
 
 | This Repository Path | Upstream `community-scripts/ProxmoxVE` Path | Target Environment |
 | --- | --- | --- |
+| `deploy/create-lxc.sh` | *(standalone PVE 8/9 provisioner — no `build.func` needed)* | Proxmox VE 8/9 host -> creates isolated unprivileged Debian 12 LXC (`1 vCPU / 256 MiB / 2 GiB / tags=pve-panel`), verifies `SHA256SUMS`, migrates optional host service |
 | `deploy/community-scripts/ct/pve-panel.sh` | `ct/pve-panel.sh` | Proxmox VE host -> creates an unprivileged Debian 12 LXC container running `pve-panel` |
 | `deploy/community-scripts/install/pve-panel-install.sh` | `install/pve-panel-install.sh` | Runs inside the LXC container (or standalone on any Debian/Ubuntu Linux host) |
-| `deploy/community-scripts/tools/pve/pve-panel.sh` | `tools/pve/pve-panel.sh` | Proxmox VE host tool -> installs `pve-panel` directly on the PVE node (no LXC needed) |
+| `deploy/community-scripts/json/pve-panel.json` | `frontend/public/json/pve-panel.json` | Community-Scripts catalog metadata (`type: "ct"`, `interface_port: 8007`, `1 vCPU / 256 MiB / 2 GiB`) |
+| `deploy/community-scripts/tools/pve/pve-panel.sh` | `tools/pve/pve-panel.sh` | Proxmox VE host tool -> installs `pve-panel` directly on the PVE node (enables bare-metal sysfs °C/W sensors) |
 | `deploy/systemd/pve-panel.service` | *(embedded in installers; reference unit)* | Installed to `/etc/systemd/system/pve-panel.service` |
 | `deploy/fail2ban/pve-panel.conf` | *(embedded in installers; optional)* | Installed to `/etc/fail2ban/filter.d/pve-panel.conf` when `/etc/fail2ban` exists |
 | `deploy/fail2ban/jail.d/pve-panel.conf` | *(embedded in installers; optional)* | Installed to `/etc/fail2ban/jail.d/pve-panel.conf` when `/etc/fail2ban` exists |
 
-### Choosing Between CT Script vs. PVE Host Tool
-- **LXC Container (`ct/pve-panel.sh` + `install/pve-panel-install.sh`):** Recommended when you want OS-level isolation (`var_unprivileged=1`, 2 vCPU, 512 MiB RAM, 4 GiB disk, Debian 12), easy container snapshots/backups, and zero files added to the hypervisor root filesystem.
-- **Proxmox VE Host Tool (`tools/pve/pve-panel.sh`):** Recommended for single-node homelabs or lightweight management directly on a Proxmox VE 6/7/8/9 host. It automatically copies the public `/etc/pve/pve-root-ca.pem` into `/etc/pve-panel/pve-root-ca.pem` so upstream `https://127.0.0.1:8006` verifies with strict TLS (`insecure = false`) out of the box.
+### Choosing Between Option 1 (Isolated Unprivileged LXC — Recommended) vs. Option 2 (Host Sidecar Tool)
+- **Option 1 — Isolated Unprivileged LXC (`deploy/create-lxc.sh` or `ct/pve-panel.sh` + `install/pve-panel-install.sh`):** Recommended default for OS-level isolation (`var_unprivileged=1`, `1` vCPU, `256` MiB RAM, `2` GiB disk, `swap=0`, `onboot=1`, `tags=pve-panel`, Debian 12), native CT snapshots/backups, and zero files added to the hypervisor root filesystem. Tradeoff: unprivileged LXC containers cannot read bare-metal host `/sys/class/hwmon` / RAPL °C/W sensors.
+- **Option 2 — Proxmox VE Host Sidecar (`tools/pve/pve-panel.sh`):** Recommended when you want zero-mod bare-metal Linux sysfs °C thermal and Intel RAPL / AMD wattage host sensors directly from the Proxmox VE node. It automatically copies `/etc/pve/pve-root-ca.pem` into `/etc/pve-panel/pve-root-ca.pem` for strict upstream TLS (`insecure = false`).
 
 ---
 
@@ -40,15 +42,15 @@ PVE_PANEL_RELEASE_BASE_URL="${PVE_PANEL_RELEASE_BASE_URL:-https://github.com/${P
 
 ## 3. Metadata & Configuration Variables
 
-### LXC Container Metadata (`ct/pve-panel.sh`)
+### LXC Container Metadata (`ct/pve-panel.sh`, `deploy/create-lxc.sh` & `json/pve-panel.json`)
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `APP` | `pve-panel` | Application display name |
-| `var_tags` | `proxmox;panel;management;rust` | Proxmox container tags |
-| `var_cpu` | `2` | Allocated vCPU cores |
-| `var_ram` | `512` | Allocated RAM (MiB) |
-| `var_disk` | `4` | Root disk size (GiB) |
+| `var_tags` | `pve-panel` (`pve-panel;proxmox;management;rust` in CT wrapper) | Proxmox container tags |
+| `var_cpu` | `1` | Allocated vCPU cores |
+| `var_ram` | `256` | Allocated RAM (MiB) |
+| `var_disk` | `2` | Root disk size (GiB) |
 | `var_os` | `debian` | Base container OS |
 | `var_version` | `12` | Debian release |
 | `var_unprivileged` | `1` | Unprivileged LXC container |
@@ -134,12 +136,14 @@ Before submitting to `community-scripts/ProxmoxVE`, ensure the repository has at
 ## 6. Local Verification & Pre-Submission Checklist
 
 ### Static & Offline Checks
+- [ ] `bash -n deploy/create-lxc.sh`
 - [ ] `bash -n deploy/community-scripts/ct/pve-panel.sh`
 - [ ] `bash -n deploy/community-scripts/install/pve-panel-install.sh`
 - [ ] `bash -n deploy/community-scripts/tools/pve/pve-panel.sh`
-- [ ] `shellcheck -x -S style deploy/community-scripts/ct/pve-panel.sh deploy/community-scripts/install/pve-panel-install.sh deploy/community-scripts/tools/pve/pve-panel.sh`
-- [ ] Verify `--help` exits `0` without root or network on all 3 scripts
-- [ ] Verify zero CRLF (`\r\n`) line endings in `.sh`, `.service`, `.conf`, and `.yml` files
+- [ ] `shellcheck -x -S style deploy/create-lxc.sh deploy/community-scripts/ct/pve-panel.sh deploy/community-scripts/install/pve-panel-install.sh deploy/community-scripts/tools/pve/pve-panel.sh`
+- [ ] Verify `--help` exits `0` without root or network on all 4 scripts
+- [ ] Verify `deploy/community-scripts/json/pve-panel.json` is valid JSON matching `ct/pve-panel.sh` & `deploy/create-lxc.sh` defaults
+- [ ] Verify zero CRLF (`\r\n`) line endings in `.sh`, `.service`, `.conf`, `.json`, and `.yml` files
 - [ ] Offline checksum check: verify `PVE_PANEL_BINARY` + `PVE_PANEL_SHA256SUMS` passes on valid digest and fails closed on tampered binary
 
 ### Live Proxmox VE 8 / 9 Smoke Checks
