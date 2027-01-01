@@ -10173,6 +10173,11 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
     let cli_data_dir = cli_dir.join("data");
     std::fs::create_dir_all(&cli_data_dir).unwrap();
     std::fs::write(&tok_path, "root@pam!qa23=SuperSecretTokenUuid12345678\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     let v0_raw = format!(
         "listen = \"127.0.0.1:19807\"\npve_url = \"https://10.88.77.66:8006\"\ntoken_file = {:?}\ndata_dir = {:?}\nbrand_title = \"QA23 Lab\"\n",
@@ -10198,6 +10203,27 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
         "--self-test must not write backup files"
     );
     assert_eq!(std::fs::read_to_string(&cfg_path).unwrap(), v0_raw);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let st_bad = Command::new(bin)
+            .args(["--self-test", "--config"])
+            .arg(&cfg_path)
+            .output()
+            .expect("run --self-test with permissive token mode");
+        assert!(
+            !st_bad.status.success(),
+            "0o644 token file must be rejected on Unix"
+        );
+        let st_bad_err = String::from_utf8_lossy(&st_bad.stderr);
+        assert!(
+            st_bad_err.contains("overly permissive mode 0644"),
+            "unexpected stderr for permissive token file: {st_bad_err}"
+        );
+        std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
 
     // 3b. config migrate migrates v0 -> v2, creates byte-for-byte .v0.bak, and is idempotent
     let mig1 = Command::new(bin)

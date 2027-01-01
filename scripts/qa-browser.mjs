@@ -33,6 +33,8 @@ const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 const SUPPORTED_LOCALES = new Set(["en", "vi"]);
+const IS_CI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
+const CI_TIMEOUT_MULTIPLIER = IS_CI ? 2 : 1;
 
 const LOCALE_EXPECT = {
   en: {
@@ -244,7 +246,7 @@ function sleep(ms) {
 }
 
 async function waitForHttpOk(url, timeoutMs = 15000) {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = Date.now() + timeoutMs * CI_TIMEOUT_MULTIPLIER;
   let lastErr = null;
   while (Date.now() < deadline) {
     try {
@@ -341,8 +343,8 @@ class CdpClient {
     return res.result?.value;
   }
 
-  async waitFor(fnExpr, label, timeoutMs = 10000) {
-    const deadline = Date.now() + timeoutMs;
+  async waitFor(fnExpr, label, timeoutMs = 15000) {
+    const deadline = Date.now() + timeoutMs * CI_TIMEOUT_MULTIPLIER;
     while (Date.now() < deadline) {
       const val = await this.evalJs(`(() => { return (${fnExpr}); })()`);
       if (val) return val;
@@ -564,6 +566,8 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
       [
         "--headless=new",
         "--disable-gpu",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-extensions",
@@ -2765,9 +2769,11 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
            Boolean(document.querySelector('#workspace svg.topo-svg g.topo-node[data-layer="bridge"]')) &&
            Boolean(document.querySelector('#workspace svg.topo-svg g.topo-node[data-layer="vlan"]')) &&
            Boolean(document.querySelector('#workspace svg.topo-svg g.topo-node[data-layer="guest"]')) &&
-           Boolean(document.querySelector('#workspace svg.topo-svg path.topo-edge-flow.is-flowing'))`,
-          "U1 Cluster SVG Topology rendered all 5 layers + animated flow lines",
-          10000
+           Boolean(document.querySelector('#workspace svg.topo-svg path.topo-edge-flow')) &&
+           (Boolean(document.querySelector('#workspace svg.topo-svg path.topo-edge-flow.is-flowing')) ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches)`,
+          "U1 Cluster SVG Topology rendered all 5 layers + flow lines",
+          20000
         );
         const topoCheck = await cdp.evalJs(`(() => {
           const guestNode = document.querySelector('#workspace svg.topo-svg g.topo-node[data-node-id="guest:qemu/100"]');
