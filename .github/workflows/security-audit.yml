@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: security-audit-${{ github.ref }}
   cancel-in-progress: true
@@ -18,11 +21,25 @@ jobs:
     name: Cargo Audit, Pure-Rust TLS, MIT Licenses & ShellCheck
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CHECKOUT_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+          git fetch --depth=1 origin "${CHECKOUT_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
       - name: Setup Node.js for llms-full freshness & link checks
         uses: actions/setup-node@v4
@@ -30,9 +47,8 @@ jobs:
           node-version: "22"
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
+        shell: bash
+        run: cargo install cargo-audit --locked
 
       - name: Run RustSec vulnerability audit (cargo audit)
         run: cargo audit

@@ -14,6 +14,9 @@ on:
 permissions:
   contents: write
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -56,20 +59,39 @@ jobs:
           fi
           echo "value=${tag}" >> "${GITHUB_OUTPUT}"
 
-      - name: Checkout tag
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.tag.outputs.value }}
+      - name: Checkout tag (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+          git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}"
+          git checkout --detach FETCH_HEAD
 
       - name: Install Rust stable toolchain and target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add "${TARGET}"
 
       - name: Cache Cargo artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: actions/cache@v4
         with:
-          key: release-${{ matrix.target }}
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-release-${{ matrix.target }}-
 
       - name: Install musl-tools for x86_64-unknown-linux-musl
         if: matrix.toolchain_mode == 'musl-gcc'
@@ -81,9 +103,8 @@ jobs:
 
       - name: Install cross for aarch64-unknown-linux-musl
         if: matrix.toolchain_mode == 'cross'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cross
+        shell: bash
+        run: cargo install cross --locked
 
       - name: Install mingw-w64 for x86_64-pc-windows-gnu
         if: matrix.toolchain_mode == 'mingw'
@@ -165,11 +186,18 @@ jobs:
           fi
           echo "value=${tag}" >> "${GITHUB_OUTPUT}"
 
-      - name: Checkout tag
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.tag.outputs.value }}
-          fetch-depth: 0
+      - name: Checkout tag (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.value }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+          git fetch --depth=1 origin "refs/tags/${RELEASE_TAG}"
+          git checkout --detach FETCH_HEAD
 
       - name: Download built release binaries
         uses: actions/download-artifact@v4
