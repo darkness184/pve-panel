@@ -1,0 +1,10 @@
+deploy/**/*.sh text eol=lf
+deploy/**/*.service text eol=lf
+deploy/**/*.conf text eol=lf
+.github/**/*.yml text eol=lf
+.github/**/*.yaml text eol=lf
+.github/**/*.md text eol=lf
+docs/**/*.md text eol=lf
+llms.txt text eol=lf
+llms-full.txt text eol=lf
+scripts/*.mjs text eol=lf

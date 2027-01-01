@@ -1,0 +1,180 @@
+name: Security Audit & Supply-Chain Shield
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  supply-chain-and-security:
+    name: Cargo Audit, Pure-Rust TLS, MIT Licenses & ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Node.js for llms-full freshness & link checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: Run RustSec vulnerability audit (cargo audit)
+        run: cargo audit
+
+      - name: Enforce pure-Rust TLS and zero-Node build invariants
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e package.json
+          test ! -e node_modules
+
+          python3 - <<'PY'
+          import pathlib, subprocess, sys
+
+          forbidden = ["openssl", "openssl-sys", "aws-lc-rs", "aws-lc-sys", "native-tls"]
+          lock_text = pathlib.Path("Cargo.lock").read_text(encoding="utf-8")
+          for crate in forbidden:
+              needle = f'name = "{crate}"'
+              assert needle not in lock_text, f"Forbidden native TLS crate in Cargo.lock: {crate}"
+
+          tree_out = subprocess.check_output(["cargo", "tree", "--locked"], text=True)
+          for line in tree_out.splitlines():
+              for crate in forbidden:
+                  if f" {crate} v" in line or line.startswith(f"{crate} v"):
+                      raise AssertionError(f"Forbidden native TLS crate in cargo tree: {line}")
+
+          print("PURE_RUST_TLS_AND_ZERO_NODE_OK")
+          PY
+
+      - name: Enforce MIT-compatible licenses on direct dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, re, subprocess, sys
+
+          allowed_tokens = {
+              "MIT",
+              "Apache-2.0",
+              "ISC",
+              "BSD-2-Clause",
+              "BSD-3-Clause",
+              "Unicode-3.0",
+              "Zlib",
+              "CC0-1.0",
+          }
+
+          meta = json.loads(
+              subprocess.check_output(
+                  [
+                      "cargo",
+                      "metadata",
+                      "--format-version",
+                      "1",
+                      "--filter-platform",
+                      "x86_64-unknown-linux-gnu",
+                      "--locked",
+                  ],
+                  text=True,
+              )
+          )
+          root = next(p for p in meta["packages"] if p["name"] == "pve-panel")
+          direct_names = {d["name"] for d in root["dependencies"]}
+
+          def is_expr_allowed(expr: str) -> bool:
+              if not expr or not expr.strip():
+                  return False
+              # Evaluate SPDX OR-clauses: at least one alternative must have all AND terms allowed
+              for alt in re.split(r"\s+OR\s+", expr.strip()):
+                  terms = [t.strip("() ") for t in re.split(r"\s+AND\s+", alt.strip()) if t.strip("() ")]
+                  if terms and all(t in allowed_tokens for t in terms):
+                      return True
+              return False
+
+          checked = 0
+          for pkg in meta["packages"]:
+              if pkg["name"] not in direct_names:
+                  continue
+              lic = pkg.get("license") or ""
+              if not is_expr_allowed(lic):
+                  raise AssertionError(
+                      f"Disallowed or missing license on direct dependency {pkg['name']} {pkg['version']}: '{lic}'"
+                  )
+              checked += 1
+
+          assert checked >= len(direct_names), f"Expected >= {len(direct_names)} direct deps, checked {checked}"
+          print(f"MIT_COMPATIBLE_DIRECT_LICENSES_OK (checked={checked})")
+          PY
+
+      - name: Run ShellCheck, LF, and zero-tab checks on all shell scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shellcheck --version
+          scripts=(
+            deploy/community-scripts/ct/pve-panel.sh
+            deploy/community-scripts/install/pve-panel-install.sh
+            deploy/community-scripts/tools/pve/pve-panel.sh
+            scripts/install-systemd.sh
+          )
+          python3 - <<'PY'
+          import pathlib
+
+          scripts = [
+              "deploy/community-scripts/ct/pve-panel.sh",
+              "deploy/community-scripts/install/pve-panel-install.sh",
+              "deploy/community-scripts/tools/pve/pve-panel.sh",
+              "scripts/install-systemd.sh",
+          ]
+          for rel in scripts:
+              raw = pathlib.Path(rel).read_bytes()
+              assert b"\r" not in raw, f"CRLF found in {rel}"
+              assert b"\t" not in raw, f"Tab found in {rel}"
+          print("SHELL_LF_AND_ZERO_TAB_OK")
+          PY
+          for script in "${scripts[@]}"; do
+            bash -n "${script}"
+          done
+          shellcheck -x -S style "${scripts[@]}"
+
+      - name: Validate GitHub YAML files and llms-full.txt freshness
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, yaml
+
+          yaml_files = [
+              ".github/workflows/ci.yml",
+              ".github/workflows/release.yml",
+              ".github/workflows/security-audit.yml",
+              ".github/dependabot.yml",
+              ".github/ISSUE_TEMPLATE/bug_report.yml",
+              ".github/ISSUE_TEMPLATE/feature_request.yml",
+              ".github/ISSUE_TEMPLATE/config.yml",
+          ]
+          for rel in yaml_files:
+              raw = pathlib.Path(rel).read_bytes()
+              assert b"\r" not in raw, f"CRLF found in {rel}"
+              assert b"\t" not in raw, f"Tab found in {rel}"
+              doc = yaml.safe_load(raw.decode("utf-8"))
+              assert isinstance(doc, dict), f"Expected top-level YAML mapping in {rel}"
+          print(f"GITHUB_YAML_VALIDATION_OK (files={len(yaml_files)})")
+          PY
+          node scripts/build-llms-full.mjs --check

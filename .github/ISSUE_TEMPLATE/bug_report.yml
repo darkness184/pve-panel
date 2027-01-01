@@ -1,0 +1,87 @@
+name: Bug Report
+description: Report a defect in pve-panel (backend, UI, MCP server, installers, or PVE 6-9 compatibility)
+title: "[Bug]: "
+labels:
+  - "bug"
+  - "triage"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security Note:** Do **NOT** report security vulnerabilities here — use private **GitHub Security Advisories** instead.
+        **Secret Hygiene:** NEVER paste raw `config.toml` secrets, `PVEAPIToken`, `pvep_*` MCP keys, `PVEAuthCookie`, passwords, TLS private keys, or unredacted LAN/WAN IPs. Use `pve-panel doctor` (or **Settings -> Copy Redacted Diagnostics**), which automatically scrubs all secrets, IPs, hostnames, and OS usernames.
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Redacted `pve-panel doctor` Output
+      description: Run `pve-panel doctor` (or `pve-panel doctor --json`) or click "Copy Redacted Diagnostics" in Settings and paste the output below.
+      placeholder: |
+        pve-panel doctor (v0.1.0)
+        ...
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment_profile
+    attributes:
+      label: Deployment Method & Security Profile
+      description: How are you running pve-panel?
+      options:
+        - "Local / LAN Comfort (HTTP default)"
+        - "Public / Internet Fortress (--public-mode, native TLS 1.3)"
+        - "Community-Scripts LXC Container (ct/pve-panel.sh)"
+        - "Community-Scripts PVE Host Tool (tools/pve/pve-panel.sh)"
+        - "Standalone Release Binary / Source Build"
+        - "Built-in --mock-pve Simulator"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Proxmox VE, OS & Browser / AI Client Version
+      description: Include your PVE version (6.x/7.x/8.x/9.x), OS/arch, and browser or MCP client (e.g. Edge, Firefox, Claude Code, Cursor).
+      placeholder: "PVE 8.4.1, Debian 12 x86_64, Edge 135 / Claude Code"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps or MCP JSON-RPC / API call that trigger the bug.
+      placeholder: |
+        1. Open ...
+        2. Click / run ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually happened.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Redacted Logs or Browser Console Errors
+      description: Optional redacted server logs or browser DevTools errors.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: secret_hygiene
+    attributes:
+      label: Secret & Safety Confirmation
+      options:
+        - label: I confirmed this report contains NO raw passwords, PVE API tokens, `pvep_*` MCP keys, cookies, or TLS private keys.
+          required: true
+        - label: I confirmed this is NOT an undisclosed security vulnerability (those belong in GitHub Security Advisories).
+          required: true

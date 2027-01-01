@@ -1,0 +1,161 @@
+# pve-panel configuration example
+# Precedence: Defaults -> config.toml -> PVE_PANEL_* env vars -> CLI flags
+#
+# All fallback defaults are centralized in src/config.rs.
+# Schema version is migrated automatically (with atomic .bak backup) on upgrade.
+schema_version = 2
+
+# =============================================================================
+# 1. Network, Bind, Profile & Identity
+# =============================================================================
+# Security Profile:
+#   false (default) = Local / LAN Comfort (HTTP by default unless TLS flags set,
+#                     480m default idle timeout, loopback exempt from login IP jail,
+#                     frictionless loopback Appliance Mode auto-entry)
+#   true            = Public / Internet Fortress (forces HTTPS TLS 1.3, HSTS, Secure cookies,
+#                     30m default idle timeout unless session_idle_mins is explicitly set,
+#                     strict IP lockout policy, never allows passwordless auto-entry)
+public_mode = false
+
+# Native HTTPS (pure-Rust rustls TLS 1.3, zero OpenSSL).
+# Certificate source resolution precedence:
+#   1. Explicit `tls_cert` + `tls_key` (both required together; wins over `auto_tls` & PVE certs)
+#   2. In `public_mode = true`, reuse readable `/etc/pve/local/pveproxy-ssl.pem` then `/etc/pve/local/pve-ssl.pem`
+#   3. `auto_tls = true` or `public_mode` fallback -> ECDSA P-256 self-signed persisted in `<data_dir>/tls/`
+auto_tls = false
+# tls_cert = "/etc/pve-panel/tls/fullchain.pem"
+# tls_key = "/etc/pve-panel/tls/privkey.pem"
+
+# Full bind IP:PORT (default "127.0.0.1:8007").
+# Within each precedence layer, `listen` sets both IP and port, then `bind`
+# overrides IP, and `port` overrides port.
+listen = "127.0.0.1:8007"
+# bind = "127.0.0.1"
+# port = 8007
+
+# Custom UI brand title shown in login heading, top bar, and document title (1..=64 chars)
+brand_title = "PVE Panel"
+
+# Persistent data directory (created lazily when needed, e.g. for TLS state)
+data_dir = "./data"
+
+# Explicit allowed browser origins for Origin/CSRF & WebSocket checks alongside same-origin Host.
+# Scheme + host + optional port only (no paths, credentials, queries, or fragments).
+public_origins = []
+# public_origins = ["https://pve.example.com", "https://panel.internal:8443"]
+
+# Trusted reverse-proxy CIDRs or IPs (IPv4/IPv6) for forwarded client IP headers
+trusted_proxies = []
+# trusted_proxies = ["127.0.0.1/32", "10.0.0.0/8", "::1/128"]
+
+# =============================================================================
+# 2. Proxmox VE Upstream & TLS
+# =============================================================================
+# Ordered list of Proxmox VE cluster node URLs for automatic failover
+pve_urls = ["https://192.168.1.10:8006"]
+
+# Upstream TLS verification: prefer ca_cert = "/etc/pve/pve-root-ca.pem" over insecure = true
+insecure = false
+# ca_cert = "/etc/pve/pve-root-ca.pem"
+
+# Keep false unless explicitly routing Proxmox API traffic through an HTTP proxy
+use_system_proxy = false
+
+# Built-in 3-cluster simulator for local UI/API verification without a Proxmox host
+mock_pve = false
+
+# =============================================================================
+# 3. Authentication & Session Security
+# =============================================================================
+# Leave `token` / `token_file` commented out for Mode A (Pass-Through PVE Login + 2FA + 90m ticket renewal).
+# Uncomment `token` or `token_file` (and set `panel_password`) for Mode B (Appliance Mode).
+# Precedence: higher config layer (CLI > Env > TOML) wins; within the same layer `token` wins over `token_file`.
+# On Unix, `token_file` requires owner-only permissions (no group/other bits, e.g. chmod 0600).
+# token = "root@pam!panel=00000000-0000-0000-0000-000000000000"
+# token_file = "/etc/pve-panel/pve.token"
+# panel_password = "change-me-strong-password"
+allow_unauthenticated_lan = false
+
+# Enforce second-factor authentication (2FA/TOTP).
+# In Pass-Through Mode, rejects logins whose Proxmox VE user did not complete a 2FA challenge (fail closed).
+# In Appliance Mode (--token / --token-file), fails closed at startup (no second-factor verifier exists).
+require_tfa = false
+
+# Panel session idle timeout in minutes (1..=43200; default 480 in Local Comfort, 30 in Public Fortress)
+# session_idle_mins = 480
+
+# Remember-me session duration in days (1..=365, default 7)
+remember_me_days = 7
+
+# Login brute-force protection tunables
+max_login_failures = 5
+login_window_secs = 300
+ban_duration_secs = 900
+
+# =============================================================================
+# 4. Telemetry, WebSocket & Proactive Advisor Thresholds
+# =============================================================================
+# Single-flight SSE collector interval in milliseconds (minimum 250)
+poll_interval_ms = 2500
+
+# WebSocket terminal keepalive frame interval in seconds (5..=3600, default 25)
+ws_keepalive_secs = 25
+
+# Proactive Health Advisor server-default warning thresholds
+advisor_mem_warn_pct = 90
+advisor_storage_warn_pct = 85
+advisor_snapshot_age_days = 30
+
+# =============================================================================
+# 5. Persistence, Development & Logging
+# =============================================================================
+# Optional JSON file for persisting custom/captured blueprints (secrets scrubbed automatically)
+# blueprints_file = "./data/blueprints.json"
+
+# Serve frontend assets from disk instead of embedded rust-embed assets
+# dev_web_dir = "./web"
+
+# Tracing log filter (info | debug | warn | pve_panel=debug)
+log_level = "info"
+
+# =============================================================================
+# 5b. AdGuard-Style Maintenance, Update Checker & Self-Update (Stage M3)
+# =============================================================================
+# Enable rate-limit-free 6-hour release update checks (never uses api.github.com).
+# Disabled automatically in --mock-pve mode unless release_base_url is explicitly set.
+update_check = true
+
+# Release channel: "stable" (GitHub releases/latest redirect) or "beta" (releases.atom)
+update_channel = "stable"
+
+# Upstream repository slug (<owner>/<repo>), overridable via PVE_PANEL_REPO or --repo
+update_repo = "darkness184/pve-panel"
+
+# Enable verified atomic in-place `pve-panel self-update` (automatically disabled in containers)
+self_update_enabled = true
+
+# Optional custom release mirror or local test server base URL (ending in /releases or root)
+# release_base_url = "https://mirror.example.internal/pve-panel/releases"
+
+# Optional 32-byte Ed25519 public key (64 hex or base64) to verify signed release-manifest.json
+# release_pubkey = ""
+
+# Opt-in gate for MCP `guest_agent_exec` (default false = returns GUEST_EXEC_DISABLED even for admin).
+# Override via PVE_PANEL_ENABLE_MCP_GUEST_EXEC=true or --enable-mcp-guest-exec.
+enable_mcp_guest_exec = false
+
+# =============================================================================
+# 6. Multi-Cluster Fleet Profiles (Optional)
+# =============================================================================
+# [[clusters]]
+# id = "prod-dc1"
+# name = "Production DC-1"
+# pve_urls = ["https://10.10.0.11:8006", "https://10.10.0.12:8006"]
+# insecure = false
+#
+# [[clusters]]
+# id = "edge-vn"
+# name = "Vietnam Edge Cluster"
+# pve_urls = ["https://10.84.1.11:8006", "https://10.84.1.12:8006"]
+# token = "root@pam!edge=00000000-1111-2222-3333-444444444444"
+# insecure = true

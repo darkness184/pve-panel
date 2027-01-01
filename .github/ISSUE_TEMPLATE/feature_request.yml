@@ -1,0 +1,42 @@
+name: Feature Request
+description: Propose a new Proxmox VE parity feature, UI workflow, or MCP tool capability
+title: "[Feature]: "
+labels:
+  - "enhancement"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        `pve-panel` is a **single-binary Rust + zero-Node Vanilla ES Modules** control panel with full `--mock-pve` parity and pure-Rust TLS (`rustls` + `ring`). Proposals that keep this architecture clean are prioritized.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Operator Workflow / Pain Point
+      description: What Proxmox VE workflow or pain point does this feature solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution (UI, REST API, CLI, or MCP Tool)
+      description: Describe the desired UX, API/MCP contract, scope level (`read`/`operator`/`admin`), and safety guards (`dry_run`/`confirm_token` if mutating).
+    validations:
+      required: true
+
+  - type: textarea
+    id: compat_and_mock
+    attributes:
+      label: Proxmox VE 6-9 Compatibility & `--mock-pve` Behavior
+      description: Note any PVE version requirements (e.g. PVE >= 8.4) and how `--mock-pve` should simulate it offline.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: Architecture Fit
+      options:
+        - label: This proposal does NOT require introducing `npm`, `node_modules`, bundlers, external CDNs, or OpenSSL.
+          required: true

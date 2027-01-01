@@ -1,0 +1,80 @@
+# pve-panel
+
+> Fast, single-binary Rust web control panel (`:8007` default) that 100% replaces Proxmox VE's `:8006` ExtJS UI across Proxmox VE 6.x, 7.x, 8.x, and 9.x — with zero Node.js build steps, pure-Rust native TLS 1.3 (`rustls` + `ring`), embedded Vanilla ES Modules (`rust-embed`), a native zero-SDK Rust MCP server (`stdio` + `/mcp`), live OpenAPI 3.1 (`GET /api/openapi.json`), EN/VI i18n, AdGuard-style lifecycle (`schema_version = 2`, 6h update checker, verified `self-update`, redacted `doctor`), and a built-in stateful 3-cluster simulator (`--mock-pve`).
+
+## Core Architectural Invariants
+
+- **Single Binary + Zero-Node Build:** Rust (`edition = "2024"`, `axum 0.8`, `tokio`, `reqwest 0.12`, `tokio-tungstenite 0.26`, `tokio-rustls 0.26`, `rcgen 0.13`, `ring 0.17`, `rust-embed 8`) + Pure Vanilla ES Modules (`web/`). Never introduce `npm`, `package.json`, `node_modules`, `vite`, `webpack`, or TypeScript build steps.
+- **Pure-Rust TLS & MIT-Compatible Supply Chain:** Uses `rustls` + `ring` (`rustls-tls-native-roots`) with zero `openssl`/`openssl-sys`/`aws-lc-rs`/`aws-lc-sys`/`native-tls` dependencies. Forward-slash normalized `rust-embed` paths, `#[cfg(unix)]` signal guards, and `.no_proxy()` by default (`--use-system-proxy` opt-in).
+- **Full `--mock-pve` Parity:** Built-in stateful 3-cluster simulator (`prod-dc1` PVE 8.4.1, `edge-vn` PVE 8.3.2, `homelab-gpu` PVE 9.0.1; 5 nodes, VMs, LXCs, storages, tasks, interactive `pve-xtermjs` shell, RFC 6143 RFB 3.8 VNC server, QGA exec/fstrim/password, SPICE `.vv`, OCI pull, PCI/USB mappings, cross-cluster `remote_migrate`, Corosync/Ceph, PBS 4-state audit, firewall tracer, blueprints, and Time-Machine) enables 100% offline local verification.
+- **Pure-DOM XSS Safety, Secret Redaction & Zero Stubs:** All UI rendering uses `textContent` and hardened `web/js/lib/dom.js` (`el()`, `isUnsafeUri()`), zero `innerHTML`/`eval`, 100% secret/PII scrubbing (`src/error.rs`, `src/doctor.rs`), and zero `TODO`/stub placeholders.
+
+## Quick Start & Key CLI Subcommands
+
+```bash
+# Instant local demo (3 simulated Proxmox clusters, no PVE host required)
+cargo run -- --mock-pve --listen 127.0.0.1:8007
+# Open http://127.0.0.1:8007  |  OpenAPI 3.1: http://127.0.0.1:8007/api/openapi.json
+#   Mode A login: root / pam / proxmox
+#   2FA login:    ops  / pve / ops2fa / TOTP 123456
+
+# Native MCP Server (stdio + Streamable HTTP /mcp)
+pve-panel mcp token create --name agent-ops --scope operator --expires-days 90
+pve-panel mcp setup claude-code --print          # Targets: claude-code, claude-desktop, cursor, codex, antigravity, opencode
+pve-panel mcp stdio --mock-pve --read-only       # Pure JSON-RPC stdout, stderr-only logs
+
+# AdGuard-Style Lifecycle & Diagnostics
+pve-panel --self-test                            # Offline crypto/config/embedded-asset self-check
+pve-panel config migrate --dry-run               # Ordered schema_version v0/v1 -> v2 with .bak backup
+pve-panel self-update --check                    # Rate-limit-free release check (zero api.github.com)
+pve-panel doctor --json                          # 100% IP/hostname/user/secret-scrubbed diagnostics
+```
+
+## Live Machine-Readable Endpoints
+
+- `GET /api/openapi.json` — Unauthenticated live **OpenAPI 3.1.0** schema (`Content-Type: application/json`, `Cache-Control: no-cache`, dynamic `brand_title` & version, relative `/` server root, `215` paths incl. `/api/nodes/{node}/sensors`, `PanelSessionCookie`, `PanelCsrfHeader`, and `McpBearerToken` security schemes).
+- `GET /api/meta` — Unauthenticated panel metadata, active security profile, portless `:443`/explicit PVE endpoint metadata, PVE 6–9 capability flags, config schema version, and signed CVE security advisory banner status.
+- `GET /api/nodes/{node}/sensors` — Authenticated (`Cache-Control: no-store`) zero-mod Linux sysfs thermal °C & Intel RAPL / AMD wattage host sensor readings (`--mock-pve` parity).
+- `POST|GET|DELETE /mcp` — Authenticated Streamable HTTP MCP transport (`2025-03-26` + `2024-11-05`, strict `Authorization: Bearer pvep_...`, 28 tools, 4 resources, 4 prompts, HMAC-SHA256 `dry_run`/`confirm_token`, `<untrusted_pve_telemetry>` prompt-injection fencing, and default-off `--enable-mcp-guest-exec` gate).
+- `GET /api/events` — Authenticated Server-Sent Events (SSE) single-flight snapshot & minimal keyed diff hub.
+
+## Authoritative Specifications (`docs/`)
+
+- [docs/01_ARCHITECTURE_AND_SECURITY.md](docs/01_ARCHITECTURE_AND_SECURITY.md) — 4-layer config, Hybrid Auth 1C, Multi-URL Failover 3B, SSE hub, and Zero-RAM streaming uploads.
+- [docs/02_PVE_WIRE_PROTOCOLS_AND_COMPAT.md](docs/02_PVE_WIRE_PROTOCOLS_AND_COMPAT.md) — PVE 6–9 compat matrix, `pve-xtermjs` UTF-8 adapter 2A, `noVNC` binary RFB bridge, SHA1 `digest`, `/pending`, and lossless `PropString` codec.
+- [docs/03_FULL_8006_PARITY_AND_UI_SPEC.md](docs/03_FULL_8006_PARITY_AND_UI_SPEC.md) — Complete `:8006` parity, declarative `schema-form.js` & `data-table.js`, Clipboard Auto-Typer, Anti-Lockout Guard, 1-Click Repo Switcher, and `Ctrl+K` palette.
+- [docs/04_IMPLEMENTATION_PHASES.md](docs/04_IMPLEMENTATION_PHASES.md) — 8-phase Wave 1 implementation roadmap and verification gates.
+- [docs/05_WAVE2_SUPER_OPERATOR_UI.md](docs/05_WAVE2_SUPER_OPERATOR_UI.md) — Wave 2 Super-Operator UI upgrades (`U1`–`U8`: topology map, treemap/snapshot DAG, PiP + 2x2 broadcast console, snippets, advisor, what-if simulator, synced charts, PWA).
+- [docs/06_WAVE3_BASALT_3D_AND_FLEET.md](docs/06_WAVE3_BASALT_3D_AND_FLEET.md) — Wave 3 Basalt 3D Prism Matrix, Multi-Cluster Fleet & Galaxy, 5-Stage Firewall Packet Tracer, Blueprint Studio / 4-Format IaC Exporter, and 100-Rev Config Time-Machine.
+- [docs/08_WAVE6_MCP_LIFECYCLE_AND_PARITY.md](docs/08_WAVE6_MCP_LIFECYCLE_AND_PARITY.md) — Wave 6 (`M0`–`M6`) spec for Native MCP Server, `:8006` gap closures + EN/VI i18n, `schema_version = 2` migrations, 6h updater / `self-update` / `doctor`, OpenAPI 3.1, agent docs, and red-team/release QA.
+- [docs/09_WAVE7_REAL_HARDWARE_AND_SENSORS.md](docs/09_WAVE7_REAL_HARDWARE_AND_SENSORS.md) — Wave 7 (`R0`–`R4`) spec for Real Proxmox Perl flex-serde armor, portless `:443` domains, standalone `1/1` quorum, bounded/circuit-broken secondary probes, 2026 CVE shields (`CatchPanicLayer`, `5s` TLS timeouts, `<untrusted_pve_telemetry>`, default-off `--enable-mcp-guest-exec`), unprivileged LXC `pvepanel` unit, zero-mod Linux sysfs °C/W sensors, 1-click `pveum` wizard, and dual-locale EN/VI release QA.
+
+## AI Agent Documentation Suite (`docs/agents/`)
+
+- [docs/agents/README.md](docs/agents/README.md) — 30-second quickstart connecting Claude Code, Antigravity `agy`, Cursor, Codex, Windsurf, Open WebUI, Claude Desktop, and OpenCode via `pve-panel mcp setup`.
+- [docs/agents/MCP_TOOLS_AND_SAFETY.md](docs/agents/MCP_TOOLS_AND_SAFETY.md) — Complete 28-tool, 4-resource, 4-prompt schema reference, HMAC `confirm_token` lifecycle, redaction rules, error codes, and JSON-RPC 2.0 examples.
+- [docs/agents/PROXMOX_DOMAIN_GUIDE_FOR_AGENTS.md](docs/agents/PROXMOX_DOMAIN_GUIDE_FOR_AGENTS.md) — Proxmox VE 6–9 safe-operations playbook for AI agents (quorum, `digest`, UPID tasks, `/pending`, ZFS/Ceph/CoW snapshots, Anti-Lockout Guard, QGA safety, Time-Machine rollback).
+- [llms-full.txt](llms-full.txt) — Deterministic single-file consolidated documentation bundle generated by `node scripts/build-llms-full.mjs` (verified fresh in CI via `--check`).
+
+## Repository, Governance & Deployment Docs
+
+- [AGENTS.md](AGENTS.md) — Agent operating charter and non-negotiable architectural invariants.
+- [README.md](README.md) — Flagship overview, feature comparison matrix (`:8006`/PDM/Pulse), MCP showcase, dual security profiles, CLI/config reference, and QA metrics.
+- [CHANGELOG.md](CHANGELOG.md) — Keep-a-Changelog release history (Waves 1–6) plus `schema_version` (`v0`/`v1` -> `v2`) migration and `.bak`/`.prev` rollback procedures.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — Zero-Node/pure-Rust guidelines, `--mock-pve` parity, 1-file locale guide, MCP safety rules, and local QA gates.
+- [SECURITY.md](SECURITY.md) — Coordinated Vulnerability Disclosure SLA table, `security_min_version` CVE advisory policy, dual-profile & MCP/updater threat model, and hardening checklist.
+- [SECURITY_AUDIT_REPORT.md](SECURITY_AUDIT_REPORT.md) — Independent white-box AppSec & MCP safety red-team audit reports (Stage S3 `9/9` + Wave 6 Stage M5 `13/13` findings remediated, `0` open).
+- [QA_AUDIT_REPORT.md](QA_AUDIT_REPORT.md) — Full QA, leak audit, Wave 4 geometry, and standalone release verification report.
+- [PROGRESS.md](PROGRESS.md) — Phase-by-phase and stage-by-stage implementation & verification log.
+- [config.example.toml](config.example.toml) — Complete annotated `schema_version = 2` TOML configuration template.
+- [deploy/community-scripts/SUBMISSION_GUIDE.md](deploy/community-scripts/SUBMISSION_GUIDE.md) — Proxmox VE Community-Scripts LXC CT wrapper, standalone Linux installer, PVE host tool, and `PVE_PANEL_REPO` override guide.
+- [scripts/DEPLOYMENT.md](scripts/DEPLOYMENT.md) — Nginx/Caddy reverse-proxy templates (SSE/WS/Zero-RAM uploads) and cross-compilation notes.
+
+## Key Source Modules & CI Workflows
+
+- `src/main.rs`, `src/lib.rs`, `src/openapi.rs` — CLI bootstrap, router dispatch, `/api/meta`, live OpenAPI 3.1 `/api/openapi.json`, `/api/system/*`.
+- `src/config.rs`, `src/updater.rs`, `src/doctor.rs`, `src/tls.rs`, `src/security.rs`, `src/error.rs`, `src/web_assets.rs` — 4-layer config + `schema_version = 2` migrations, 6h signed update checker / `self-update` / `--self-test`, redacted `doctor`, native TLS 1.3, OWASP/audit middleware, secret scrubbing, and `rust-embed` module-graph audit.
+- `src/mcp/` (`mod.rs`, `http.rs`, `stdio.rs`, `tokens.rs`, `confirm.rs`, `untrusted.rs`, `resources.rs`, `prompts.rs`, `setup.rs`, `tools/*`) — Native Rust MCP server with `<untrusted_pve_telemetry>` fencing and `--enable-mcp-guest-exec` default-off gate.
+- `src/auth/` & `src/pve/` (`serde_flex.rs`, `probe.rs`, `sensors.rs`, `client.rs`, `collector.rs`, `fleet.rs`, `ws_proxy.rs`, `mock.rs`, ...) & `src/routes/` — Hybrid Auth 1C, `LoginJail`, Perl flex-serde armor, portless `:443` failover, bounded secondary probes, Linux sysfs °C/W host sensors, SSE collector, PVE 6–9 compat, lossless `PropString`, atomic WS console bridges, `FleetRegistry`, firewall packet tracer, Blueprint Studio / IaC exporter, Time-Machine journal, 3-cluster `--mock-pve`, and domain REST routes.
+- `web/js/` (`lib/i18n.js`, `locales/{en,vi}.js`, `ui/pveum-wizard.js`, `lib/*`, `ui/*`, `views/*`) — Zero-build Vanilla ES Module frontend, EN/VI localization, Node sensor badges, and 1-click `pveum` token wizard.
+- `.github/workflows/{ci.yml,release.yml,security-audit.yml}` & `.github/dependabot.yml` — Cross-platform CI, 3-target musl/mingw release matrix, weekly `cargo audit` + native-TLS/MIT-license/ShellCheck/`llms-full.txt` supply-chain shield, and Cargo/Actions Dependabot.

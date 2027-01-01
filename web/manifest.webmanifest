@@ -1,0 +1,25 @@
+{
+  "name": "pve-panel — Proxmox VE Control Panel",
+  "short_name": "pve-panel",
+  "description": "Fast single-binary Proxmox VE operator control panel",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0e1319",
+  "theme_color": "#0e1319",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

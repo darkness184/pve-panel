@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta id="theme-color-meta" name="theme-color" content="#0e1319">
+  <title>PVE Panel — Proxmox VE Control Panel</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="/icons/icon.svg" data-favicon-status="idle">
+  <link rel="stylesheet" href="/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="/css/base.css">
+</head>
+<body>
+  <!-- Authentication Overlay (Mode A Pass-Through + 2FA + Mode B Appliance Password) -->
+  <div id="auth-overlay" class="auth-overlay" hidden>
+    <div class="auth-card" role="dialog" aria-labelledby="auth-title">
+      <div class="auth-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div style="flex: 1; min-width: 0;">
+          <h1 id="auth-title">PVE Panel</h1>
+          <p id="auth-subtitle" class="muted">Proxmox VE Operator Control Panel</p>
+        </div>
+        <div class="auth-locale-wrap">
+          <label id="login-locale-label" for="login-locale" class="sr-only">Language</label>
+          <select id="login-locale" data-login-locale="1" aria-label="Language"></select>
+        </div>
+      </div>
+
+      <div id="auth-meta-strip" class="auth-meta-strip"></div>
+      <div id="auth-banner" class="notice" role="status">Checking session...</div>
+
+      <form id="login-form" class="form-stack" hidden>
+        <div id="username-group" class="field">
+          <label id="login-username-label" for="login-username">Username</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" placeholder="root">
+        </div>
+        <div id="realm-group" class="field">
+          <label id="login-realm-label" for="login-realm">Realm</label>
+          <select id="login-realm" name="realm"></select>
+        </div>
+        <div class="field">
+          <label id="password-label" for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="remember-group" class="field auth-remember-row">
+          <label for="login-remember" class="auth-remember-label">
+            <input id="login-remember" name="remember_me" type="checkbox" checked>
+            <span id="login-remember-text">Keep me signed in for 7 days</span>
+          </label>
+        </div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+
+      <form id="tfa-form" class="form-stack" hidden>
+        <div class="field">
+          <label id="tfa-code-label" for="tfa-code">2FA / TOTP Verification Code</label>
+          <input id="tfa-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+        </div>
+        <div class="actions-row">
+          <button id="tfa-submit-btn" type="submit" class="btn btn-primary">Verify 2FA Code</button>
+          <button id="tfa-cancel-btn" type="button" class="btn btn-secondary">Back</button>
+        </div>
+      </form>
+
+      <div id="login-pveum-mount" class="auth-pveum-mount"></div>
+    </div>
+  </div>
+
+  <!-- 4-Zone Operator UI Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Zone 1: Clean 48px 3-Column Top Bar -->
+    <header id="topbar" class="topbar">
+      <div class="topbar-left">
+        <button id="sidebar-toggle-btn" type="button" class="icon-btn mobile-only" aria-label="Toggle resource tree" aria-expanded="false" aria-controls="left-pane" title="Toggle resource tree">☰</button>
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <strong id="topbar-brand-title">PVE Panel</strong>
+          <span id="panel-version" class="badge">v0.1.0</span>
+        </div>
+        <div id="fleet-switcher-wrap" class="fleet-switcher-wrap">
+          <button id="fleet-switcher-pill" type="button" class="fleet-switcher-pill" aria-haspopup="menu" aria-expanded="false" title="Switch active Proxmox VE cluster or open Fleet Galaxy">
+            <span id="fleet-pill-dot" class="status-dot ok" aria-hidden="true"></span>
+            <span id="fleet-pill-name" class="fleet-pill-name">Cluster</span>
+            <span id="fleet-pill-meta" class="fleet-pill-meta mono"></span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div id="fleet-switcher-dropdown" class="dropdown-menu fleet-dropdown" role="menu" hidden></div>
+        </div>
+        <span id="live-conn-dot" class="live-conn-dot" role="status" tabindex="0" data-sse-state="idle" aria-label="Live stream: SSE idle" title="Live stream: SSE idle"></span>
+      </div>
+
+      <div class="topbar-center">
+        <button id="ctrlk-trigger" type="button" class="cmd-trigger" title="Open Command Palette (Ctrl+K)" aria-label="Search or run command (Ctrl+K)">
+          <span class="cmd-trigger-main">
+            <span class="cmd-trigger-icon" aria-hidden="true">⌕</span>
+            <span class="cmd-trigger-label">Search or run command...</span>
+          </span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="multiconsole-btn" type="button" class="btn btn-secondary btn-sm" title="Open Multi-Console Split Grid (1x1 / 1x2 / 2x2) &amp; Broadcast">⊞ Multi-Console</button>
+        <button id="advisor-pill" type="button" class="advisor-pill badge badge-ok" data-advisor-count="0" aria-label="Proactive Health Advisor — All checks healthy" title="Proactive Health Advisor — All checks healthy"><span class="advisor-pill-icon" aria-hidden="true">✓</span> <span class="advisor-pill-label">Healthy</span></button>
+        <button id="notify-bell-btn" type="button" class="icon-btn notify-bell-btn" aria-label="Toggle desktop task notifications" aria-pressed="false" data-notify-state="off" title="Desktop task notifications: Off (click to enable)">🔔</button>
+        <button id="settings-btn" type="button" class="icon-btn settings-btn" aria-label="Settings &amp; Preferences" title="Settings &amp; Preferences (Ctrl+,)">⚙</button>
+        <button id="density-toggle" type="button" class="icon-btn" aria-label="Toggle compact UI density" aria-pressed="false" title="Density: Comfortable (click for Compact)">≣</button>
+        <button id="theme-toggle" type="button" class="icon-btn" aria-label="Toggle light/dark theme" title="Switch Dark / Light theme">☀</button>
+
+        <div class="user-menu-wrap">
+          <button id="user-menu-btn" type="button" class="btn btn-secondary btn-sm user-menu-btn" aria-haspopup="menu" aria-expanded="false">
+            <span id="user-badge">user</span>
+            <span aria-hidden="true">▾</span>
+          </button>
+          <div id="user-menu-dropdown" class="dropdown-menu" role="menu" hidden>
+            <div id="user-menu-info" class="dropdown-info"></div>
+            <button id="settings-menu-btn" type="button" class="dropdown-item" role="menuitem">⚙ Settings &amp; Preferences...</button>
+            <button id="update-menu-btn" type="button" class="dropdown-item" role="menuitem" hidden></button>
+            <button id="notify-menu-btn" type="button" class="dropdown-item" role="menuitem">Notifications: Off</button>
+            <button id="density-menu-btn" type="button" class="dropdown-item" role="menuitem">Density: Comfortable</button>
+            <button id="elevate-ticket-btn" type="button" class="dropdown-item" role="menuitem">Elevate PVE Ticket...</button>
+            <button id="logout-btn" type="button" class="dropdown-item dropdown-item-danger" role="menuitem">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Middle Split: Zone 2 (Resizable Left Resource Tree) + Zone 3 (Context-Tabbed Workspace) -->
+    <div id="app-body" class="app-body">
+      <div id="mobile-drawer-backdrop" class="mobile-drawer-backdrop" hidden></div>
+      <aside id="left-pane" class="left-pane" aria-label="Cluster Resource Tree"></aside>
+      <div id="left-resizer" class="pane-resizer-v" role="separator" aria-orientation="vertical" aria-label="Resize resource tree"></div>
+      <main id="workspace" class="workspace" aria-label="Resource Workspace"></main>
+    </div>
+
+    <!-- Zone 4: Collapsible & Resizable Bottom UPID Task Drawer -->
+    <div id="drawer-resizer" class="pane-resizer-h" role="separator" aria-orientation="horizontal" aria-label="Resize task drawer" hidden></div>
+    <section id="tasks-drawer" class="tasks-drawer collapsed" aria-label="Cluster Task Log Drawer"></section>
+  </div>
+
+  <!-- Wave 2 (U3 & U4): Persistent Floating PiP Console & Command Snippets Drawer -->
+  <div id="pip-console-root" class="pip-console-root"></div>
+  <aside id="snippets-drawer-root" class="snippets-drawer-root" aria-label="Command Snippets Drawer" hidden></aside>
+
+  <!-- Reusable Modal & Toast Containers -->
+  <div id="modal-root" class="modal-root"></div>
+  <div id="toast-root" class="toast-root" role="region" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
+
+  <script src="/vendor/xterm/xterm.js"></script>
+  <script src="/vendor/xterm/addon-fit.js"></script>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
