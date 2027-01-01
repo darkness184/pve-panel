@@ -57,7 +57,7 @@ jobs:
           echo "value=${tag}" >> "${GITHUB_OUTPUT}"
 
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.value }}
 
@@ -136,7 +136,7 @@ jobs:
           file "dist/${ASSET_NAME}"
 
       - name: Upload release binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
           path: dist/${{ matrix.asset_name }}
@@ -166,13 +166,13 @@ jobs:
           echo "value=${tag}" >> "${GITHUB_OUTPUT}"
 
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.tag.outputs.value }}
           fetch-depth: 0
 
       - name: Download built release binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: release-assets
@@ -210,7 +210,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload SHA256SUMS manifest artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-sha256sums
           path: release-assets/SHA256SUMS
