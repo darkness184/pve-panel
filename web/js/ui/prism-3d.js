@@ -2014,7 +2014,9 @@ function linkGlProgram(gl, vertSrc, fragSrc) {
   return prog;
 }
 
-function createWebGl2Backdrop(glCanvas) {
+const glBackdropPool = [];
+
+function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
   let gl = null;
   try {
     gl = glCanvas.getContext("webgl2", {
@@ -2023,6 +2025,7 @@ function createWebGl2Backdrop(glCanvas) {
       depth: false,
       premultipliedAlpha: false,
       powerPreference: "high-performance",
+      failIfMajorPerformanceCaveat: !allowSoftware,
     });
   } catch {
     gl = null;
@@ -2525,12 +2528,28 @@ export function createPrism3dView({
     )
   );
 
-  // Underlying WebGL2 HDR backdrop canvas (pointer-events: none) + top interactive Canvas2D canvas
-  const glCanvas = el("canvas", {
-    className: "prism-gl-canvas",
-    "aria-hidden": "true",
-  });
-  let glRenderer = forceRenderer === "canvas2d" ? null : createWebGl2Backdrop(glCanvas);
+  // Underlying WebGL2 HDR backdrop canvas (pointer-events: none, pooled across mounts) + top Canvas2D canvas
+  const allowSoftwareGl = forceRenderer === "webgl2";
+  let glCanvas = null;
+  let glRenderer = null;
+  if (forceRenderer !== "canvas2d" && !allowSoftwareGl && glBackdropPool.length > 0) {
+    const pooled = glBackdropPool.pop();
+    if (pooled?.canvas && pooled?.renderer) {
+      glCanvas = pooled.canvas;
+      glCanvas.className = "prism-gl-canvas";
+      glCanvas.setAttribute("aria-hidden", "true");
+      glRenderer = pooled.renderer;
+    }
+  }
+  if (!glCanvas) {
+    glCanvas = el("canvas", {
+      className: "prism-gl-canvas",
+      "aria-hidden": "true",
+    });
+    if (forceRenderer !== "canvas2d") {
+      glRenderer = createWebGl2Backdrop(glCanvas, { allowSoftware: allowSoftwareGl });
+    }
+  }
   let rendererBackend = glRenderer ? "webgl2" : "canvas2d";
   let webglContextLost = false;
   glCanvas.hidden = !glRenderer;
@@ -2784,6 +2803,9 @@ export function createPrism3dView({
     closeRadialMenu();
     renderLegendBar();
     syncSceneFromStore({ injectImpulse: true, initialFit: true });
+    if (ctx && scene && viewportW > 0 && viewportH > 0) {
+      renderFrame(typeof performance !== "undefined" ? performance.now() : Date.now());
+    }
   }
 
   function setMetricMode(nextMode) {
@@ -2799,6 +2821,9 @@ export function createPrism3dView({
       anim.glow = Math.max(anim.glow, 0.65);
     }
     dirty = true;
+    if (ctx && scene && viewportW > 0 && viewportH > 0) {
+      renderFrame(typeof performance !== "undefined" ? performance.now() : Date.now());
+    }
     wakeLoop();
   }
 
@@ -2818,6 +2843,9 @@ export function createPrism3dView({
     camState.velTargetY = 0;
     camState.velTargetZ = 0;
     dirty = true;
+    if (ctx && scene && viewportW > 0 && viewportH > 0) {
+      renderFrame(typeof performance !== "undefined" ? performance.now() : Date.now());
+    }
     wakeLoop();
   }
 
@@ -2947,7 +2975,12 @@ export function createPrism3dView({
       exitFullscreen();
       return;
     }
+    const hasUserActivation =
+      typeof navigator === "undefined" ||
+      !navigator.userActivation ||
+      navigator.userActivation.isActive === true;
     const canNative =
+      hasUserActivation &&
       typeof document !== "undefined" &&
       document.fullscreenEnabled !== false &&
       typeof rootEl.requestFullscreen === "function";
@@ -5405,7 +5438,23 @@ export function createPrism3dView({
       glCanvas.removeEventListener("webglcontextrestored", onGlContextRestored);
 
       if (glRenderer) {
-        glRenderer.destroy();
+        const canPool =
+          !allowSoftwareGl &&
+          !webglContextLost &&
+          glBackdropPool.length < 2 &&
+          typeof HTMLCanvasElement !== "undefined" &&
+          glCanvas instanceof HTMLCanvasElement;
+        if (canPool) {
+          if (glCanvas.parentNode) {
+            glCanvas.parentNode.removeChild(glCanvas);
+          }
+          glCanvas.width = 1;
+          glCanvas.height = 1;
+          glCanvas.hidden = true;
+          glBackdropPool.push({ canvas: glCanvas, renderer: glRenderer });
+        } else {
+          glRenderer.destroy();
+        }
         glRenderer = null;
       }
 
