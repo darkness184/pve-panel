@@ -4313,4 +4313,126 @@ function sleep(ms) {
   }
 }
 
+// ============================================================================
+// 27. v0.2.1 (U21-1..U21-4) — Volumetric 3D Spiral Galaxy, Login Cooldown
+//     Countdown, Root/PAM Realm Hint & EN/VI Locale Parity
+// ============================================================================
+{
+  const prismMod = await import("../web/js/ui/prism-3d.js");
+  const loginMod = await import("../web/js/views/login.js");
+  const i18nMod = await import("../web/js/lib/i18n.js");
+
+  // 27a. 3D Volumetric Logarithmic Spiral Galaxy particle field
+  const fieldA = prismMod.generateSpiralGalaxyField("test-u21");
+  const fieldB = prismMod.generateSpiralGalaxyField("test-u21");
+  assert.strictEqual(fieldA, fieldB, "generateSpiralGalaxyField must return O(1) cached field");
+  assert.ok(
+    fieldA.count >= 8000 && fieldA.count <= 15000,
+    `Expected 8000..15000 spiral galaxy particles, got ${fieldA.count}`
+  );
+  assert.ok(fieldA.dustCount > 500, `Expected >500 dust lane particles, got ${fieldA.dustCount}`);
+  assert.ok(
+    fieldA.yRange.max - fieldA.yRange.min > 80,
+    `Expected real 3D Gaussian disc thickness > 80 world units, got ${fieldA.yRange.max - fieldA.yRange.min}`
+  );
+  assert.equal(fieldA.packed.length, fieldA.count * fieldA.floatsPerParticle);
+  const coreOmega = fieldA.packed[3]; // particle 0 is in core bulge
+  const outerOmega = fieldA.packed[(fieldA.count - 1) * fieldA.floatsPerParticle + 3]; // outer halo
+  assert.ok(coreOmega > 0 && outerOmega > 0, "Keplerian angular velocities must be positive");
+  assert.ok(coreOmega > outerOmega, "Differential Keplerian rotation must spin inner core faster than outer halo");
+
+  // 27b. Proxmox root + pve -> PAM realm hint detector
+  assert.equal(loginMod.shouldShowRootPamHint("root", "pve"), true);
+  assert.equal(loginMod.shouldShowRootPamHint("  ROOT ", "PVE"), true);
+  assert.equal(loginMod.shouldShowRootPamHint("root", "pam"), false);
+  assert.equal(loginMod.shouldShowRootPamHint("ops", "pve"), false);
+  assert.equal(loginMod.shouldShowRootPamHint("", "pve"), false);
+
+  // 27c. Humane cooldown text formatting (EN & VI)
+  try {
+    i18nMod.setLocale("en");
+    const t14 = loginMod.formatLoginCooldownText(14);
+    assert.ok(t14.includes("Too many failed login attempts"), `Unexpected EN 14s text: ${t14}`);
+    assert.ok(t14.includes("Retry in 14s..."), `Expected live countdown in EN 14s text: ${t14}`);
+    const t120 = loginMod.formatLoginCooldownText(120);
+    assert.ok(t120.includes("2 minutes") && t120.includes("Retry in 120s..."), `Unexpected EN 120s text: ${t120}`);
+
+    i18nMod.setLocale("vi");
+    const v14 = loginMod.formatLoginCooldownText(14);
+    assert.ok(v14.includes("Thử lại sau 14s..."), `Unexpected VI 14s text: ${v14}`);
+    const v120 = loginMod.formatLoginCooldownText(120);
+    assert.ok(v120.includes("2 phút") && v120.includes("Thử lại sau 120s..."), `Unexpected VI 120s text: ${v120}`);
+  } finally {
+    i18nMod.resetLocale();
+  }
+
+  // 27d. createLoginUiController live countdown & leak-free teardown
+  const scheduled = new Map();
+  let nextTimerId = 1;
+  const fakeSubmit = { disabled: false };
+  const fakeBanner = { textContent: "", className: "", dataset: {} };
+  const ctrl = loginMod.createLoginUiController({
+    submitBtnEl: fakeSubmit,
+    bannerEl: fakeBanner,
+    setIntervalFn: (fn) => {
+      const id = nextTimerId++;
+      scheduled.set(id, fn);
+      return id;
+    },
+    clearIntervalFn: (id) => {
+      scheduled.delete(id);
+    },
+  });
+  ctrl.startCooldown(3);
+  assert.equal(fakeSubmit.disabled, true);
+  assert.equal(ctrl.getDiagnostics().activeIntervalCount, 1);
+  assert.equal(ctrl.getDiagnostics().remainingSecs, 3);
+  assert.ok(fakeBanner.textContent.includes("Retry in 3s..."));
+  const tick = () => {
+    for (const fn of Array.from(scheduled.values())) fn();
+  };
+  tick();
+  assert.equal(ctrl.getDiagnostics().remainingSecs, 2);
+  assert.ok(fakeBanner.textContent.includes("Retry in 2s..."));
+  tick();
+  assert.equal(ctrl.getDiagnostics().remainingSecs, 1);
+  tick();
+  assert.equal(ctrl.getDiagnostics().remainingSecs, 0);
+  assert.equal(ctrl.getDiagnostics().activeIntervalCount, 0);
+  assert.equal(scheduled.size, 0);
+  assert.equal(fakeSubmit.disabled, false);
+
+  // Mid-countdown destroy cleans up interval immediately
+  ctrl.startCooldown(15);
+  assert.equal(ctrl.getDiagnostics().activeIntervalCount, 1);
+  ctrl.destroy();
+  assert.equal(ctrl.getDiagnostics().activeIntervalCount, 0);
+  assert.equal(scheduled.size, 0);
+
+  // 27e. v0.2.1 EN/VI locale keys
+  try {
+    for (const key of [
+      "galaxy.mode3d",
+      "galaxy.modeDetails",
+      "galaxy.allClusters",
+      "auth.rootPamHint",
+      "auth.switchToPam",
+      "auth.tooManyAttempts",
+      "auth.minuteUnit",
+      "auth.minutesUnit",
+      "auth.retryInSecs",
+      "auth.cooldownReady",
+    ]) {
+      i18nMod.setLocale("en");
+      const enVal = i18nMod.t(key);
+      assert.ok(typeof enVal === "string" && enVal.length > 0 && enVal !== key, `Missing EN key ${key}`);
+      i18nMod.setLocale("vi");
+      const viVal = i18nMod.t(key);
+      assert.ok(typeof viVal === "string" && viVal.length > 0 && viVal !== key, `Missing VI key ${key}`);
+    }
+  } finally {
+    i18nMod.resetLocale();
+  }
+}
+
 console.log("STAGE10_FRONTEND_UNIT_TESTS_PASS");

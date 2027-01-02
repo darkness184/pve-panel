@@ -87,8 +87,10 @@ require_tfa = false
 # Remember-me session duration in days (1..=365, default 7)
 remember_me_days = 7
 
-# Login brute-force protection tunables
-max_login_failures = 5
+# Humane progressive login brute-force protection:
+#   attempts 1-5: 0s delay, 6-7: 15s cooldown, 8-14: 60s cooldown, >=15: 900s hard ban
+# Admins can clear lockouts live via `pve-panel auth unlock --all` (or `--ip <IP>`).
+max_login_failures = 15
 login_window_secs = 300
 ban_duration_secs = 900
 

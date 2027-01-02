@@ -241,4 +241,16 @@ export const EN_MESSAGES = Object.freeze({
   "pveum.errRealm": "Invalid realm: use 1-32 ASCII letters, digits, '.', '_', or '-'.",
   "pveum.errTokenId": "Invalid token ID: must start with an ASCII letter followed by 0-63 letters, digits, '.', '_', or '-'.",
   "pveum.errPreset": "Select a valid privilege preset (Read-Only, Operator, or Admin).",
+
+  "galaxy.mode3d": "✦ Galaxy 3D",
+  "galaxy.modeDetails": "▤ Fleet Details & Table",
+  "galaxy.allClusters": "All Clusters",
+
+  "auth.rootPamHint": "Tip: Proxmox root normally uses the Linux PAM realm",
+  "auth.switchToPam": "Switch to PAM",
+  "auth.tooManyAttempts": "Too many failed login attempts",
+  "auth.minuteUnit": "1 minute",
+  "auth.minutesUnit": "{mins} minutes",
+  "auth.retryInSecs": "Retry in {secs}s...",
+  "auth.cooldownReady": "Cooldown ended — you can try signing in again.",
 });

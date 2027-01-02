@@ -241,4 +241,16 @@ export const VI_MESSAGES = Object.freeze({
   "pveum.errRealm": "Realm không hợp lệ: chỉ dùng 1-32 chữ cái ASCII, chữ số, '.', '_' hoặc '-'.",
   "pveum.errTokenId": "Token ID không hợp lệ: phải bắt đầu bằng chữ cái ASCII, theo sau bởi 0-63 chữ cái, chữ số, '.', '_' hoặc '-'.",
   "pveum.errPreset": "Hãy chọn mức quyền hợp lệ (Chỉ đọc, Vận hành hoặc Quản trị).",
+
+  "galaxy.mode3d": "✦ Thiên hà 3D",
+  "galaxy.modeDetails": "▤ Chi tiết & Bảng cụm",
+  "galaxy.allClusters": "Tất cả cụm",
+
+  "auth.rootPamHint": "Mẹo: Tài khoản root của Proxmox thường dùng miền Linux PAM",
+  "auth.switchToPam": "Chuyển sang PAM",
+  "auth.tooManyAttempts": "Quá nhiều lần đăng nhập thất bại",
+  "auth.minuteUnit": "1 phút",
+  "auth.minutesUnit": "{mins} phút",
+  "auth.retryInSecs": "Thử lại sau {secs}s...",
+  "auth.cooldownReady": "Đã hết thời gian chờ — bạn có thể đăng nhập lại.",
 });

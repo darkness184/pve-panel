@@ -5612,10 +5612,20 @@ html[data-density="compact"] .prism-inspector {
   text-align: left;
 }
 
+.fleet-galaxy-item.active,
 .fleet-galaxy-item.is-active,
-.fleet-cluster-item.is-active {
+.fleet-cluster-item.active,
+.fleet-cluster-item.is-active,
+.cluster-item.active {
   background: var(--accent-soft);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.fleet-galaxy-item:not(.active):not(.is-active),
+.fleet-cluster-item:not(.active):not(.is-active),
+.cluster-item:not(.active) {
+  background: transparent;
+  border: 1px solid transparent;
 }
 
 .fleet-item-main {
@@ -5682,9 +5692,10 @@ html[data-density="compact"] .prism-inspector {
   background: var(--surface-2);
 }
 
+.fleet-manage-row.active,
 .fleet-manage-row.is-active {
-  border-color: var(--ok);
-  background: color-mix(in srgb, var(--ok-soft) 55%, var(--surface-2));
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 72%, var(--surface-2));
 }
 
 .fleet-manage-info {
@@ -7347,5 +7358,261 @@ html[data-density="compact"] .settings-kv-item {
 @media (max-width: 768px) {
   .pveum-fields-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================================
+ * v0.2.1 (Stage U21-1 & U21-2): Full-Viewport Fleet Galaxy, Overlay 3D HUD &
+ * Login Root/PAM Realm Hint
+ * ============================================================================ */
+
+.workspace-main.is-immersive-stage .ws-body {
+  padding: 4px 8px 6px;
+}
+
+.workspace-main.is-immersive-stage .prism-matrix-root.is-overlay-toolbar {
+  height: calc(100vh - 156px);
+  max-height: calc(100vh - 116px);
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-main.is-immersive-stage .prism-matrix-root.is-overlay-toolbar .prism-stage {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 520px;
+}
+
+.fleet-galaxy-root.is-mode-3d {
+  gap: 0;
+}
+
+.galaxy-stage-wrap {
+  position: relative;
+  width: 100%;
+  height: calc(100vh - 156px);
+  max-height: calc(100vh - 116px);
+  min-height: 520px;
+  border-radius: 10px;
+  overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.galaxy-stage-wrap[hidden],
+.galaxy-details-pane[hidden] {
+  display: none !important;
+}
+
+.galaxy-stage-wrap .galaxy-prism-body,
+.galaxy-stage-wrap .prism-matrix-root,
+.galaxy-stage-wrap .prism-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 520px;
+}
+
+.galaxy-hud-bar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(7, 12, 24, 0.74);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  color: #f0f9ff;
+  min-width: 0;
+  max-width: calc(100% - 20px);
+}
+
+.galaxy-hud-kpis {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.galaxy-hud-kpi {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.galaxy-hud-kpi-label {
+  color: #93c5fd;
+  font-weight: 600;
+}
+
+.galaxy-hud-kpi .kpi-value {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.galaxy-hud-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.galaxy-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.galaxy-mode-btn {
+  white-space: nowrap;
+}
+
+.galaxy-stage-error {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 54px;
+  z-index: 18;
+}
+
+.galaxy-details-pane {
+  display: grid;
+  gap: var(--ws-gap);
+  padding: 8px 4px;
+  min-width: 0;
+}
+
+/* Translucent bottom overlay toolbar inside full-viewport 3D stage */
+.prism-matrix-root.is-overlay-toolbar .prism-toolbar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 15;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: rgba(7, 12, 24, 0.74);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  color: #e2e8f0;
+  max-width: calc(100% - 20px);
+}
+
+.prism-matrix-root.is-overlay-toolbar .prism-legend-bar {
+  position: absolute;
+  left: 12px;
+  bottom: 54px;
+  z-index: 11;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(7, 12, 24, 0.62);
+  color: #cbd5e1;
+  pointer-events: none;
+  max-width: calc(100% - 24px);
+}
+
+.prism-matrix-root.is-overlay-toolbar .prism-lock-hud {
+  top: 62px;
+}
+
+.prism-matrix-root.is-overlay-toolbar .prism-inspector {
+  bottom: 62px;
+}
+
+.prism-matrix-root.is-overlay-toolbar.is-theater-fullscreen .prism-toolbar,
+.prism-matrix-root.is-overlay-toolbar:fullscreen .prism-toolbar {
+  position: static;
+  max-width: 100%;
+}
+
+/* Stage U21-2: Login Root/PAM Realm Hint */
+.auth-realm-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--info) 55%, var(--border));
+  background: var(--info-soft);
+  color: var(--info-text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.auth-realm-hint[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .workspace-main.is-immersive-stage .ws-body {
+    padding: 4px;
+  }
+
+  .workspace-main.is-immersive-stage .prism-matrix-root.is-overlay-toolbar,
+  .workspace-main.is-immersive-stage .prism-matrix-root.is-overlay-toolbar .prism-stage,
+  .galaxy-stage-wrap,
+  .galaxy-stage-wrap .galaxy-prism-body,
+  .galaxy-stage-wrap .prism-matrix-root,
+  .galaxy-stage-wrap .prism-stage {
+    height: calc(100vh - 152px);
+    min-height: 400px;
+  }
+
+  .galaxy-hud-bar {
+    top: 6px;
+    left: 6px;
+    right: 6px;
+    max-width: calc(100% - 12px);
+    padding: 5px 7px;
+    gap: 5px;
+  }
+
+  .galaxy-hud-kpi {
+    padding: 2px 6px;
+    font-size: 10.5px;
+  }
+
+  .galaxy-hud-controls {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .prism-matrix-root.is-overlay-toolbar .prism-toolbar {
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    max-width: calc(100% - 12px);
+    padding: 5px 6px;
+  }
+
+  .prism-matrix-root.is-overlay-toolbar .prism-legend-bar {
+    display: none;
   }
 }

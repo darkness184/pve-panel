@@ -5737,7 +5737,7 @@ function mountCompatTab(container, state) {
   const caps = meta?.capabilities;
   const selfTel = formatSelfTelemetrySummary(meta);
   const rows = [
-    ["Panel Version", `${resolveBrandTitle(meta)} v${meta?.panel?.version || "0.2.0"}`],
+    ["Panel Version", `${resolveBrandTitle(meta)} v${meta?.panel?.version || "0.2.1"}`],
     ["Auth Mode", `${state.auth.mode}${meta?.mock_pve ? " (--mock-pve simulator)" : ""}`],
     ["Active Upstream", state.snapshot.failover?.active_url || meta?.failover?.active_url || "—"],
     ["Failover Rotations", String(state.snapshot.failover?.failover_count ?? 0)],
@@ -6034,7 +6034,7 @@ export function mountDatacenterView(container, tab, state) {
     case "matrix":
     case "3d": {
       clear(container);
-      const matrixView = createPrism3dView({ scope: "cluster" });
+      const matrixView = createPrism3dView({ scope: "cluster", overlayToolbar: true });
       container.appendChild(matrixView.element);
       return {
         update() {

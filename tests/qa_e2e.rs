@@ -10053,7 +10053,7 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
         .json()
         .await
         .unwrap();
-    assert_eq!(meta_json["panel"]["version"], "0.2.0");
+    assert_eq!(meta_json["panel"]["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(meta_json["config_schema_version"], 2);
     assert_eq!(meta_json["security_advisory_required"], true);
     assert_eq!(meta_json["security_min_version"], "9.9.9");
@@ -10101,7 +10101,7 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
     assert!(!diag_text.contains("mock-pve.local"));
     let diag_json: serde_json::Value = serde_json::from_str(&diag_text).unwrap();
     let diag_data = &diag_json["data"];
-    assert_eq!(diag_data["panel_version"], "0.2.0");
+    assert_eq!(diag_data["panel_version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(diag_data["config_schema_version"], 2);
     assert!(matches!(
         diag_data["runtime_mode"].as_str(),

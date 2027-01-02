@@ -26,6 +26,7 @@ import {
   statusBadge,
   statusDot,
 } from "../lib/dom.js";
+import { t } from "../lib/i18n.js";
 import {
   connectSse,
   deriveQuorumStatus,
@@ -527,10 +528,15 @@ export async function switchActiveCluster(
   const cleanId = String(clusterId || "").trim();
   if (!cleanId) return false;
 
+  const curState = getState();
+  const wasGalaxy = curState.selectedId === "datacenter" && curState.activeTab === "galaxy";
+  const resolvedTargetRes = targetResourceId || (wasGalaxy ? "datacenter" : null);
+  const resolvedTargetTab = targetTab || (wasGalaxy ? "summary" : "summary");
+
   const fleetState = getFleetState();
   if (fleetState.activeClusterId === cleanId) {
-    if (targetResourceId) {
-      selectResource(targetResourceId, targetTab || "summary");
+    if (resolvedTargetRes) {
+      selectResource(resolvedTargetRes, resolvedTargetTab);
     }
     return true;
   }
@@ -562,8 +568,8 @@ export async function switchActiveCluster(
     await refreshFleetClusters().catch(() => {});
     if (mySeq !== activeSwitchSeq || ctrl.signal.aborted) return false;
 
-    if (targetResourceId) {
-      selectResource(targetResourceId, targetTab || "summary");
+    if (resolvedTargetRes) {
+      selectResource(resolvedTargetRes, resolvedTargetTab);
     }
 
     if (!silent) {
@@ -662,7 +668,11 @@ export function initFleetSwitcher({
       : parseFlexBool(activeCluster?.health?.standalone) === true;
 
     const dotVariant = !online ? "err" : quorate ? "ok" : standalone ? "err" : "warn";
-    const nameText = activeCluster ? activeCluster.name : summary.name || activeId;
+    const nameText = isGalaxy
+      ? t("galaxy.allClusters") || "All Clusters"
+      : activeCluster
+        ? activeCluster.name
+        : summary.name || activeId;
     const totalCount = clusters.length;
     const failover = state.snapshot?.failover || state.meta?.failover || activeCluster?.health?.failover || null;
     const failoverCount = Number(failover?.failover_count) || 0;
@@ -691,7 +701,9 @@ export function initFleetSwitcher({
     const failoverTip = failover
       ? ` · Upstream node ${failover.active_index + 1}/${failover.total_nodes} (${failover.active_url}, failovers: ${failoverCount})`
       : "";
-    const pillTitle = `Active cluster: ${nameText} (${activeId}) · ${onlineNodes}/${totalNodes} nodes (${quorumText})${failoverTip} · SSE ${sseState} — click to switch or open Fleet Galaxy`;
+    const pillTitle = isGalaxy
+      ? `Fleet Galaxy — All Clusters (${totalCount} clusters) · SSE ${sseState} — click to switch to a specific cluster`
+      : `Active cluster: ${nameText} (${activeId}) · ${onlineNodes}/${totalNodes} nodes (${quorumText})${failoverTip} · SSE ${sseState} — click to switch or open Fleet Galaxy`;
 
     const sig = `${dotVariant}|${nameText}|${metaText}|${pillTitle}|${isGalaxy ? 1 : 0}|${fleet.switching ? 1 : 0}`;
     if (sig === lastPillSig) return;
@@ -707,13 +719,13 @@ export function initFleetSwitcher({
       metaEl.textContent = metaText;
     }
     pillBtn.dataset.activeCluster = activeId;
+    pillBtn.dataset.fleetMode = isGalaxy ? "galaxy" : "cluster";
     pillBtn.classList.toggle("is-galaxy", isGalaxy);
     pillBtn.disabled = Boolean(fleet.switching);
     pillBtn.title = pillTitle;
   }
 
   function renderDropdown(state, force = false) {
-    if (dropdownEl.hidden && !force) return;
     const fleet = state.fleet || {};
     const clusters = fleet.clusters || [];
     const activeId = fleet.activeClusterId || state.meta?.active_cluster_id || "";
@@ -752,15 +764,16 @@ export function initFleetSwitcher({
       )
     );
 
-    // All Clusters (Fleet Galaxy) entry
+    // All Clusters (Fleet Galaxy) entry — strictly mutually exclusive with individual cluster items
     dropdownEl.appendChild(
       el(
         "button",
         {
           type: "button",
           role: "menuitem",
-          className: `dropdown-item fleet-galaxy-item${isGalaxy ? " is-active" : ""}`,
-          dataset: { fleetGalaxy: "1" },
+          className: `dropdown-item fleet-galaxy-item cluster-item${isGalaxy ? " active is-active" : ""}`,
+          "aria-current": isGalaxy ? "true" : "false",
+          dataset: { fleetGalaxy: "1", clusterId: "__all__" },
           onClick: () => {
             setOpen(false);
             openFleetGalaxyView();
@@ -787,7 +800,8 @@ export function initFleetSwitcher({
       );
     } else {
       for (const c of clusters) {
-        const isAct = c.id === activeId;
+        // Strict mutual exclusion: when All Clusters (Fleet Galaxy) is active, NO individual cluster is active
+        const isClusterSelected = !isGalaxy && c.id === activeId;
         const h = c.health || {};
         const hQuorate = parseFlexBool(h.quorate) === true;
         const hStandalone = parseFlexBool(h.standalone) === true;
@@ -807,11 +821,17 @@ export function initFleetSwitcher({
             {
               type: "button",
               role: "menuitem",
-              className: `dropdown-item fleet-cluster-item${isAct ? " is-active" : ""}`,
-              dataset: { fleetSwitch: c.id },
+              className: `dropdown-item fleet-cluster-item cluster-item${isClusterSelected ? " active is-active" : ""}`,
+              "aria-current": isClusterSelected ? "true" : "false",
+              dataset: { fleetSwitch: c.id, clusterId: c.id },
               onClick: async () => {
                 setOpen(false);
-                await switchActiveCluster(c.id);
+                const currentlyGalaxy =
+                  getState().selectedId === "datacenter" && getState().activeTab === "galaxy";
+                await switchActiveCluster(c.id, {
+                  targetResourceId: currentlyGalaxy ? "datacenter" : null,
+                  targetTab: currentlyGalaxy ? "summary" : null,
+                });
               },
             },
             statusDot(dotCls),
@@ -830,7 +850,7 @@ export function initFleetSwitcher({
               "div",
               { className: "fleet-item-badges" },
               c.runtime ? badge("Runtime", "info") : null,
-              isAct ? badge("Active", "ok") : null
+              isClusterSelected ? badge("Active", "ok") : null
             )
           )
         );
@@ -980,6 +1000,8 @@ export function openManageClustersModal() {
       async function renderClusterRows() {
         const clusters = getFleetClusters();
         const activeId = getFleetState().activeClusterId;
+        const curState = getState();
+        const isGalaxy = curState.selectedId === "datacenter" && curState.activeTab === "galaxy";
         clear(listHost);
 
         if (clusters.length === 0) {
@@ -987,9 +1009,51 @@ export function openManageClustersModal() {
           return;
         }
 
+        // All Clusters (Fleet Galaxy) mutual-exclusion row inside Manage Clusters modal
+        listHost.appendChild(
+          el(
+            "div",
+            {
+              className: `fleet-manage-row fleet-manage-galaxy-row${isGalaxy ? " active is-active" : ""}`,
+              dataset: { fleetGalaxyRow: "1" },
+            },
+            el(
+              "div",
+              { className: "fleet-manage-info" },
+              el(
+                "div",
+                { className: "fleet-manage-title" },
+                el("strong", { text: "🌐 All Clusters (Fleet Galaxy)" }),
+                badge(`${clusters.length} Clusters`, "info"),
+                isGalaxy ? badge("Active", "ok") : null
+              ),
+              el("div", {
+                className: "mono muted fleet-manage-stats",
+                text: "Unified 3D multi-cluster spiral galaxy view across all registered Proxmox VE clusters",
+              })
+            ),
+            el(
+              "div",
+              { className: "actions-row" },
+              el("button", {
+                type: "button",
+                className: `btn btn-sm ${isGalaxy ? "btn-secondary" : "btn-primary"}`,
+                disabled: isGalaxy,
+                dataset: { fleetModalActivateGalaxy: "1" },
+                text: isGalaxy ? "Active" : "Open Galaxy",
+                onClick: () => {
+                  modalRef.close();
+                  openFleetGalaxyView();
+                },
+              })
+            )
+          )
+        );
+
         for (const c of clusters) {
           const h = c.health || {};
-          const isAct = c.id === activeId;
+          // Strict mutual exclusion: individual row is highlighted ONLY when NOT in All Clusters mode
+          const isAct = !isGalaxy && c.id === activeId;
           const hQuorate = parseFlexBool(h.quorate) === true;
           const hStandalone = parseFlexBool(h.standalone) === true;
           const dotCls = !h.online ? "err" : hQuorate ? "ok" : hStandalone ? "err" : "warn";
@@ -1001,7 +1065,10 @@ export function openManageClustersModal() {
             dataset: { fleetModalActivate: c.id },
             text: isAct ? "Active" : "Activate",
             onClick: async () => {
-              const ok = await switchActiveCluster(c.id);
+              const ok = await switchActiveCluster(c.id, {
+                targetResourceId: isGalaxy ? "datacenter" : null,
+                targetTab: isGalaxy ? "summary" : null,
+              });
               if (ok) {
                 modalRef.close();
               }
@@ -1048,7 +1115,7 @@ export function openManageClustersModal() {
           listHost.appendChild(
             el(
               "div",
-              { className: `fleet-manage-row${isAct ? " is-active" : ""}`, dataset: { fleetRow: c.id } },
+              { className: `fleet-manage-row${isAct ? " active is-active" : ""}`, dataset: { fleetRow: c.id } },
               el(
                 "div",
                 { className: "fleet-manage-info" },
@@ -1190,59 +1257,121 @@ export function mountFleetGalaxyView(container) {
   let destroyed = false;
   let abortCtrl = null;
   let activeHogMetric = "cpu";
+  let viewMode = "3d"; // "3d" | "details"
   let lastGalaxyData = null;
   let prismView = null;
 
   clear(container);
 
   const root = el("div", {
-    className: "fleet-galaxy-root",
-    dataset: { fleetGalaxyView: "1" },
+    className: "fleet-galaxy-root is-mode-3d",
+    dataset: { fleetGalaxyView: "1", galaxyViewMode: "3d" },
   });
 
-  const refreshBtn = el("button", {
-    type: "button",
-    className: "btn btn-sm btn-secondary",
-    dataset: { galaxyRefresh: "1" },
-    text: "↻ Refresh Fleet",
-    onClick: () => loadGalaxyData(),
-  });
-  const manageBtn = el("button", {
-    type: "button",
-    className: "btn btn-sm btn-primary",
-    dataset: { galaxyManage: "1" },
-    text: "⚙ Manage Clusters",
-    onClick: () => openManageClustersModal(),
-  });
+  const refreshBtns = [];
+  function makeRefreshBtn(compactLabel = false) {
+    const btn = el("button", {
+      type: "button",
+      className: "btn btn-sm btn-secondary",
+      dataset: { galaxyRefresh: "1" },
+      title: "Refresh Fleet telemetry",
+      text: compactLabel ? "↻" : "↻ Refresh Fleet",
+      onClick: () => loadGalaxyData(),
+    });
+    refreshBtns.push(btn);
+    return btn;
+  }
 
-  const headerBar = el(
+  function makeManageBtn(compactLabel = false) {
+    return el("button", {
+      type: "button",
+      className: "btn btn-sm btn-primary",
+      dataset: { galaxyManage: "1" },
+      title: "Manage Proxmox VE Clusters",
+      text: compactLabel ? "⚙ Clusters" : "⚙ Manage Clusters",
+      onClick: () => openManageClustersModal(),
+    });
+  }
+
+  const modeSwitchButtons = [];
+  function makeModeSwitch() {
+    const btn3d = el("button", {
+      type: "button",
+      role: "radio",
+      className: "btn btn-sm btn-primary galaxy-mode-btn is-active",
+      "aria-checked": "true",
+      dataset: { galaxyViewModeBtn: "3d" },
+      text: t("galaxy.mode3d") || "✦ Galaxy 3D",
+      onClick: () => setViewMode("3d"),
+    });
+    const btnDetails = el("button", {
+      type: "button",
+      role: "radio",
+      className: "btn btn-sm btn-secondary galaxy-mode-btn",
+      "aria-checked": "false",
+      dataset: { galaxyViewModeBtn: "details" },
+      text: t("galaxy.modeDetails") || "▤ Fleet Details & Table",
+      onClick: () => setViewMode("details"),
+    });
+    modeSwitchButtons.push({ mode: "3d", btn: btn3d }, { mode: "details", btn: btnDetails });
+    return el(
+      "div",
+      {
+        className: "galaxy-mode-switch",
+        role: "radiogroup",
+        "aria-label": "Fleet Galaxy View Mode",
+        dataset: { galaxyModeSwitch: "1" },
+      },
+      btn3d,
+      btnDetails
+    );
+  }
+
+  // Translucent overlaid top HUD bar inside the primary 3D viewport
+  const hudKpisHost = el("div", {
+    className: "galaxy-hud-kpis",
+    dataset: { galaxyHudKpis: "1" },
+  });
+  const hudBar = el(
+    "div",
+    { className: "galaxy-hud-bar", dataset: { galaxyHud: "1" } },
+    hudKpisHost,
+    el(
+      "div",
+      { className: "galaxy-hud-controls" },
+      makeModeSwitch(),
+      makeRefreshBtn(true),
+      makeManageBtn(true)
+    )
+  );
+
+  const prismCardBody = el("div", { className: "galaxy-prism-body" });
+  const stageErrorHost = el("div", { className: "galaxy-stage-error", hidden: true });
+  const galaxyStageWrap = el(
+    "div",
+    { className: "galaxy-stage-wrap", dataset: { galaxyStageWrap: "1", galaxyPrismCard: "1" } },
+    prismCardBody,
+    hudBar,
+    stageErrorHost
+  );
+
+  // Secondary Details & Table pane (1 click away via segmented switch)
+  const detailsHeaderBar = el(
     "div",
     { className: "galaxy-header-bar" },
     el(
       "div",
       {},
-      el("h2", { className: "galaxy-title", text: "🌐 Fleet Galaxy — Multi-Cluster Overview" }),
+      el("h2", { className: "galaxy-title", text: "🌐 Fleet Galaxy — Multi-Cluster Details" }),
       el("div", {
         className: "muted",
-        text: "Aggregated health, multi-archipelago 3D Basalt Matrix, cross-cluster Advisor & global Top-10 consumers",
+        text: "Aggregated cluster KPIs, per-cluster health cards, cross-cluster Advisor & global Top-10 consumers",
       })
     ),
-    el("div", { className: "actions-row" }, refreshBtn, manageBtn)
+    el("div", { className: "actions-row" }, makeModeSwitch(), makeRefreshBtn(false), makeManageBtn(false))
   );
 
   const kpiHost = el("div", { className: "kpi-grid", dataset: { galaxyKpis: "1" } });
-  const prismCardBody = el("div", { className: "galaxy-prism-body" });
-  const prismCard = el(
-    "div",
-    { className: "card galaxy-prism-card", dataset: { galaxyPrismCard: "1" } },
-    el(
-      "div",
-      { className: "card-header" },
-      el("h3", { className: "card-title", text: "3D Basalt Galaxy — Multi-Cluster Archipelagos" }),
-      badge("All Clusters Live", "info")
-    ),
-    prismCardBody
-  );
   const clusterCardsHost = el("div", {
     className: "galaxy-clusters-grid",
     dataset: { galaxyClusterCards: "1" },
@@ -1250,8 +1379,50 @@ export function mountFleetGalaxyView(container) {
   const advisorCard = el("div", { className: "card", dataset: { galaxyAdvisor: "1" } });
   const hogsCard = el("div", { className: "card", dataset: { galaxyTopConsumers: "1" } });
 
-  root.append(headerBar, kpiHost, prismCard, clusterCardsHost, advisorCard, hogsCard);
+  const detailsPane = el(
+    "div",
+    { className: "galaxy-details-pane", dataset: { galaxyDetailsPane: "1" }, hidden: true },
+    detailsHeaderBar,
+    kpiHost,
+    clusterCardsHost,
+    advisorCard,
+    hogsCard
+  );
+
+  function setViewMode(nextMode) {
+    const clean = nextMode === "details" ? "details" : "3d";
+    viewMode = clean;
+    root.dataset.galaxyViewMode = clean;
+    root.classList.toggle("is-mode-3d", clean === "3d");
+    root.classList.toggle("is-mode-details", clean === "details");
+    galaxyStageWrap.hidden = clean !== "3d";
+    detailsPane.hidden = clean !== "details";
+    for (const item of modeSwitchButtons) {
+      const act = item.mode === clean;
+      item.btn.className = `btn btn-sm ${act ? "btn-primary is-active" : "btn-secondary"} galaxy-mode-btn`;
+      item.btn.setAttribute("aria-checked", String(act));
+    }
+    if (prismView) {
+      if (clean === "3d") {
+        prismView.resume();
+        prismView.fitScene();
+      } else {
+        prismView.pause();
+      }
+    }
+  }
+
+  root.append(galaxyStageWrap, detailsPane);
   container.appendChild(root);
+
+  function makeHudKpiPill(label, value, dataKey) {
+    return el(
+      "div",
+      { className: "galaxy-hud-kpi", dataset: dataKey ? { galaxyKpi: dataKey } : {} },
+      el("span", { className: "galaxy-hud-kpi-label", text: label }),
+      el("span", { className: "kpi-value mono", text: value })
+    );
+  }
 
   function makeKpiCard(label, value, sub, ratio = null, dataKey = "") {
     const card = el(
@@ -1437,59 +1608,79 @@ export function mountFleetGalaxyView(container) {
   function renderGalaxy(agg) {
     if (destroyed) return;
     lastGalaxyData = agg;
-    const t = agg.totals;
+    const tot = agg.totals;
+    stageErrorHost.hidden = true;
+    clear(stageErrorHost);
 
+    // Compact translucent top HUD KPI pills (visible above the fold inside 3D stage)
+    clear(hudKpisHost);
+    hudKpisHost.append(
+      makeHudKpiPill("Clusters", `${tot.quorateClusters}/${tot.totalClusters}`, "clusters"),
+      makeHudKpiPill("Nodes", `${tot.onlineNodes}/${tot.totalNodes}`, "nodes"),
+      makeHudKpiPill("Guests", `${tot.runningGuests}/${tot.totalGuests}`, "guests"),
+      makeHudKpiPill("CPU", formatPct(tot.cpuRatio), "cpu"),
+      makeHudKpiPill("RAM", formatPct(tot.memRatio), "memory"),
+      makeHudKpiPill("Storage", formatPct(tot.diskRatio), "storage")
+    );
+
+    // Full KPI cards inside Details & Table pane (zero duplicate data-galaxy-kpi keys)
     clear(kpiHost);
     kpiHost.append(
       makeKpiCard(
         "Clusters & Quorum",
-        `${t.quorateClusters} / ${t.totalClusters}`,
-        `${t.onlineClusters} online cluster(s)`,
-        t.totalClusters > 0 ? t.quorateClusters / t.totalClusters : 0,
-        "clusters"
+        `${tot.quorateClusters} / ${tot.totalClusters}`,
+        `${tot.onlineClusters} online cluster(s)`,
+        tot.totalClusters > 0 ? tot.quorateClusters / tot.totalClusters : 0,
+        ""
       ),
       makeKpiCard(
         "Global Nodes",
-        `${t.onlineNodes} / ${t.totalNodes}`,
+        `${tot.onlineNodes} / ${tot.totalNodes}`,
         "Across all registered clusters",
-        t.totalNodes > 0 ? t.onlineNodes / t.totalNodes : 0,
-        "nodes"
+        tot.totalNodes > 0 ? tot.onlineNodes / tot.totalNodes : 0,
+        ""
       ),
       makeKpiCard(
         "Global Guests",
-        `${t.runningGuests} / ${t.totalGuests}`,
-        `${t.runningVms}/${t.totalVms} VMs · ${t.runningCts}/${t.totalCts} LXCs`,
+        `${tot.runningGuests} / ${tot.totalGuests}`,
+        `${tot.runningVms}/${tot.totalVms} VMs · ${tot.runningCts}/${tot.totalCts} LXCs`,
         null,
-        "guests"
+        ""
       ),
-      makeKpiCard("Fleet CPU", formatPct(t.cpuRatio), `${t.maxCpu} total vCPUs`, t.cpuRatio, "cpu"),
+      makeKpiCard("Fleet CPU", formatPct(tot.cpuRatio), `${tot.maxCpu} total vCPUs`, tot.cpuRatio, ""),
       makeKpiCard(
         "Fleet Memory",
-        formatPct(t.memRatio),
-        `${formatBytes(t.memUsed)} / ${formatBytes(t.memTotal)}`,
-        t.memRatio,
-        "memory"
+        formatPct(tot.memRatio),
+        `${formatBytes(tot.memUsed)} / ${formatBytes(tot.memTotal)}`,
+        tot.memRatio,
+        ""
       ),
       makeKpiCard(
         "Fleet Storage",
-        formatPct(t.diskRatio),
-        `${formatBytes(t.diskUsed)} / ${formatBytes(t.diskTotal)}`,
-        t.diskRatio,
-        "storage"
+        formatPct(tot.diskRatio),
+        `${formatBytes(tot.diskUsed)} / ${formatBytes(tot.diskTotal)}`,
+        tot.diskRatio,
+        ""
       )
     );
 
-    // Mount or update Multi-Archipelago 3D Basalt Matrix
+    // Mount or update Multi-Archipelago 3D Volumetric Spiral Galaxy
     if (!prismView) {
       clear(prismCardBody);
       prismView = createPrism3dView({
         scope: "galaxy",
+        overlayToolbar: true,
         galaxyClusters: agg.galaxySceneClusters,
         onJumpToClusterResource: (cid, resId, tab) => {
           switchActiveCluster(cid, { targetResourceId: resId, targetTab: tab });
         },
       });
       prismCardBody.appendChild(prismView.element);
+      if (viewMode === "3d") {
+        prismView.fitScene();
+      } else {
+        prismView.pause();
+      }
     } else {
       prismView.setGalaxyClusters(agg.galaxySceneClusters);
     }
@@ -1570,7 +1761,7 @@ export function mountFleetGalaxyView(container) {
       clear(kpiHost);
       kpiHost.appendChild(skeletonBlock({ lines: 3 }));
     }
-    refreshBtn.disabled = true;
+    for (const b of refreshBtns) b.disabled = true;
 
     try {
       const fleetResp = await apiGet("/api/clusters", { signal: sig });
@@ -1608,13 +1799,18 @@ export function mountFleetGalaxyView(container) {
       renderGalaxy(agg);
     } catch (err) {
       if (isAbortError(err) || destroyed) return;
+      clear(stageErrorHost);
+      stageErrorHost.appendChild(
+        errorBanner(`Failed to load Fleet Galaxy overview: ${err.message}`, () => loadGalaxyData())
+      );
+      stageErrorHost.hidden = false;
       clear(kpiHost);
       kpiHost.appendChild(
         errorBanner(`Failed to load Fleet Galaxy overview: ${err.message}`, () => loadGalaxyData())
       );
     } finally {
       if (!destroyed) {
-        refreshBtn.disabled = false;
+        for (const b of refreshBtns) b.disabled = false;
       }
     }
   }

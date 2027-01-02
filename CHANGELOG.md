@@ -10,6 +10,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [0.2.1] - 2027-01-02
+
+### Added & Improved — v0.2.1: Volumetric 3D Spiral Galaxy, Full-Viewport Fleet Galaxy, Cluster Switcher Fix & Humane Login Cooldown
+- **Living 3D Volumetric Logarithmic Spiral Galaxy (`web/js/ui/prism-3d.js`):**
+  - Replaced the flat 2D star/nebula backdrop with a real 3D world-coordinate logarithmic spiral galaxy particle field (`generateSpiralGalaxyField`, `10,400` particles with Gaussian disc thickness): warm luminous galactic core transitioning smoothly into cyan/indigo/violet spiral arms, subtle dark dust lanes, and an outer 3D stellar halo.
+  - Added GPU-accelerated WebGL2 point-sprite VBO shader (cached per seed key, normal-alpha dust pass + additive ACES-tone-mapped star pass) with smooth strided 3D-projected Canvas2D fallback for GPU-less environments.
+  - Added continuous differential Keplerian angular rotation across spiral arms, dust lanes, rotating Node Reactor Sun corona filaments, and precessing QEMU planetary rings for true 3D parallax when orbiting, right-drag panning, or zooming.
+- **Full-Viewport Above-the-Fold Fleet Galaxy & 3D Matrix Layout (`web/js/ui/fleet-switcher.js`, `web/js/ui/workspace.js`, `web/js/views/datacenter.js`, `web/css/base.css`):**
+  - Refactored Fleet Galaxy so the 3D Cosmos Canvas occupies the immediate primary viewport (`height: calc(100vh - 156px); max-height: calc(100vh - 116px); min-height: 520px`, `canvas.top < 140`, visible height `>= 75%` at `1366x768` and `1920x1080`) with zero scrolling required and aspect-aware bounding-sphere `fitScene()` on mount and resize.
+  - Overlaid a sleek translucent top HUD bar inside the 3D viewport showing compact Fleet KPIs and a segmented mode switch (**✦ Galaxy 3D** | **▤ Fleet Details & Table**) so detailed cluster cards, Cross-Cluster Advisor, and Top-10 Global Consumers are 1 click away without pushing the 3D universe off-screen.
+- **Cluster Switcher Mutual-Exclusion Highlight Fix (`web/js/ui/fleet-switcher.js`, `web/css/base.css`):**
+  - Fixed the double-orange highlight bug where selecting **All Clusters (Fleet Galaxy)** kept the previously selected individual cluster highlighted. Enforced strict mutually exclusive `.cluster-item.active` selection styling (`document.querySelectorAll('.cluster-item.active').length === 1`) across both the Top Bar Cluster Switcher dropdown and the Manage Clusters modal, and ensured clicking any individual cluster from Fleet Galaxy navigates cleanly back to that cluster's Datacenter Summary.
+- **Humane Progressive Login Cooldown, Realm Hint & `pve-panel auth unlock` (`src/auth/jail.rs`, `src/config.rs`, `src/main.rs`, `web/js/views/login.js`, `web/js/main.js`, `web/index.html`):**
+  - Replaced instant 5-typo 15-minute lockout with progressive cooldown tiers (`max_login_failures = 15` default): attempts `1–5` have `0s` delay; attempts `6–7` apply a `15s` cooldown; attempts `8–14` apply a `60s` cooldown; sustained brute-force (`>= 15` failures) triggers the `900s` hard ban.
+  - Added a live second-by-second countdown (`Retry in 14s...`) directly on the Login UI on HTTP `429` (`Retry-After`) with strict interval cleanup, plus an inline EN/VI hint with a 1-click **Switch to PAM** button when typing `root` with realm `pve`.
+  - Added `pve-panel auth unlock [--ip <IP>] [--all] [--json]` CLI subcommand writing `<data_dir>/auth_unlock.json` (`0600`) so admins can clear active cooldowns/bans live without restarting the server.
+- **Crisp Human-First `README.md`:**
+  - Rewrote root `README.md` into a scannable ~90-line guide (Hero + social preview + badges, 6-bullet Why `pve-panel?`, 30-Second Install for Isolated LXC / Host Sidecar / 1-line `self-update`, minimal 8-line `config.toml` + `pve-panel mcp setup`, and 5-link docs footer) while keeping deep technical references in `docs/` and `llms-full.txt`.
+
+---
+
 ## [0.2.0] - 2027-01-02
 
 ### Added — v0.2.0: Living Stellar Cosmos 3D Engine, Standalone LXC Creator & Self-Telemetry

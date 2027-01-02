@@ -45,7 +45,7 @@ pub const DEFAULT_REMEMBER_ME_DAYS: u64 = 7;
 pub const MIN_REMEMBER_ME_DAYS: u64 = 1;
 pub const MAX_REMEMBER_ME_DAYS: u64 = 365;
 
-pub const DEFAULT_MAX_LOGIN_FAILURES: u32 = 5;
+pub const DEFAULT_MAX_LOGIN_FAILURES: u32 = 15;
 pub const MIN_MAX_LOGIN_FAILURES: u32 = 1;
 pub const MAX_MAX_LOGIN_FAILURES: u32 = 1000;
 
@@ -823,12 +823,38 @@ pub enum ConfigCommand {
     Migrate(ConfigMigrateArgs),
 }
 
+#[derive(Args, Debug, Clone, PartialEq, Eq, Default)]
+pub struct AuthUnlockArgs {
+    /// Specific client IP address (IPv4 or IPv6) to unlock from login cooldown/ban
+    #[arg(long)]
+    pub ip: Option<String>,
+
+    /// Unlock all currently jailed / rate-limited client IPs
+    #[arg(long)]
+    pub all: bool,
+
+    /// Emit machine-readable JSON output
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+pub enum AuthCommand {
+    /// Clear login cooldowns or brute-force IP bans for a running panel instance
+    Unlock(AuthUnlockArgs),
+}
+
 #[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
     /// Native Model Context Protocol (MCP) server, scoped key manager, and agent setup
     Mcp {
         #[command(subcommand)]
         action: McpCommand,
+    },
+    /// Manage authentication lockouts and unlock rate-limited client IPs
+    Auth {
+        #[command(subcommand)]
+        action: AuthCommand,
     },
     /// Check for or perform SHA256SUMS-verified atomic in-place binary update with .prev rollback
     #[command(name = "self-update")]

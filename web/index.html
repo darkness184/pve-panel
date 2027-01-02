@@ -37,6 +37,7 @@
         <div id="realm-group" class="field">
           <label id="login-realm-label" for="login-realm">Realm</label>
           <select id="login-realm" name="realm"></select>
+          <div id="login-realm-hint" class="auth-realm-hint" data-login-realm-hint="1" role="note" hidden></div>
         </div>
         <div class="field">
           <label id="password-label" for="login-password">Password</label>
@@ -75,7 +76,7 @@
         <div class="brand">
           <span class="brand-dot" aria-hidden="true"></span>
           <strong id="topbar-brand-title">PVE Panel</strong>
-          <span id="panel-version" class="badge">v0.1.0</span>
+          <span id="panel-version" class="badge">v0.2.1</span>
         </div>
         <div id="fleet-switcher-wrap" class="fleet-switcher-wrap">
           <button id="fleet-switcher-pill" type="button" class="fleet-switcher-pill" aria-haspopup="menu" aria-expanded="false" title="Switch active Proxmox VE cluster or open Fleet Galaxy">

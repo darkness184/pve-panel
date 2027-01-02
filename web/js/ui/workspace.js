@@ -1198,6 +1198,19 @@ export function initWorkspace(container, opts = {}) {
     const groups = tabGroupsForContext(ctx);
     const { activeTab, activeGroup } = resolveWorkspaceTab(groups, state.activeTab);
 
+    const isImmersiveStage =
+      ctx.kind === "datacenter" &&
+      (activeTab === "galaxy" || activeTab === "matrix" || activeTab === "topology");
+    if (wsHeader.hidden !== isImmersiveStage) {
+      wsHeader.hidden = isImmersiveStage;
+    }
+    workspaceMain.classList.toggle("is-immersive-stage", isImmersiveStage);
+    if (isImmersiveStage) {
+      workspaceMain.dataset.wsImmersiveTab = activeTab;
+    } else {
+      delete workspaceMain.dataset.wsImmersiveTab;
+    }
+
     if (lastTitleText !== ctx.title) {
       headerTitle.textContent = ctx.title;
       lastTitleText = ctx.title;

@@ -4051,3 +4051,121 @@ async fn sec_10_r2_cve_shields_upgrade_loopback_traversal_panic_and_lxc_systemd_
         "bare-metal unit must use static user, never DynamicUser=yes"
     );
 }
+
+#[tokio::test]
+async fn u21_progressive_login_cooldown_and_cli_auth_unlock() {
+    let tmp = TempDirGuard::new("u21_cooldown");
+    let data_dir = tmp.path().to_str().unwrap().to_string();
+    let port = pick_free_port();
+    let listen = format!("127.0.0.1:{port}");
+    let base_url = format!("http://{listen}");
+
+    // Default max_login_failures (15) with trusted proxy 127.0.0.1/32
+    let mut panel = SpawnedPanel::spawn(&[
+        "--mock-pve",
+        "--listen",
+        &listen,
+        "--data-dir",
+        &data_dir,
+        "--trusted-proxies",
+        "127.0.0.1/32",
+    ]);
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    panel
+        .wait_ready(&format!("{base_url}/api/meta"), &client)
+        .await;
+
+    let client_ip = "198.51.100.88";
+
+    // Attempts 1..=5: humane 0s delay (HTTP 401, not 429)
+    for attempt in 1..=5u32 {
+        let resp = client
+            .post(format!("{base_url}/api/auth/login"))
+            .header("X-Forwarded-For", client_ip)
+            .json(&serde_json::json!({
+                "username": "root",
+                "realm": "pam",
+                "password": format!("wrong-typo-{attempt}")
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status(),
+            401,
+            "attempt {attempt} should return 401 (0s delay)"
+        );
+    }
+
+    // Attempt 6: enters progressive Tier-1 cooldown (15s, NOT 900s hard ban)
+    let resp6 = client
+        .post(format!("{base_url}/api/auth/login"))
+        .header("X-Forwarded-For", client_ip)
+        .json(&serde_json::json!({
+            "username": "root",
+            "realm": "pam",
+            "password": "wrong-typo-6"
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp6.status(), 429, "attempt 6 must return HTTP 429");
+    let retry_after: u64 = resp6
+        .headers()
+        .get(RETRY_AFTER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    assert!(
+        (14..=15).contains(&retry_after),
+        "expected Tier-1 15s progressive cooldown (not 900s ban), got Retry-After={retry_after}"
+    );
+    let body6: serde_json::Value = resp6.json().await.unwrap();
+    assert_eq!(body6["error"]["code"], "RATE_LIMITED");
+
+    // Admin runs `pve-panel --data-dir <dir> auth unlock --ip 198.51.100.88 --json`
+    let unlock_out = Command::new(env!("CARGO_BIN_EXE_pve-panel"))
+        .args([
+            "--data-dir",
+            &data_dir,
+            "auth",
+            "unlock",
+            "--ip",
+            client_ip,
+            "--json",
+        ])
+        .output()
+        .expect("run pve-panel auth unlock");
+    assert!(
+        unlock_out.status.success(),
+        "pve-panel auth unlock failed: {}",
+        String::from_utf8_lossy(&unlock_out.stderr)
+    );
+    let unlock_json: serde_json::Value =
+        serde_json::from_slice(&unlock_out.stdout).expect("valid JSON from auth unlock");
+    assert_eq!(unlock_json["ok"], true);
+    assert_eq!(unlock_json["scope"], "ip");
+
+    // Immediately after unlock (without server restart), valid login from that IP succeeds (200 OK)
+    let ok_resp = client
+        .post(format!("{base_url}/api/auth/login"))
+        .header("X-Forwarded-For", client_ip)
+        .json(&serde_json::json!({
+            "username": "root",
+            "realm": "pam",
+            "password": DEFAULT_MOCK_PASSWORD
+        }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        ok_resp.status(),
+        200,
+        "valid login must succeed immediately after `pve-panel auth unlock`"
+    );
+}

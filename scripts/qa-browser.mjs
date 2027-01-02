@@ -68,6 +68,10 @@ const LOCALE_EXPECT = {
     pveumErrUsername: "Invalid username",
     pveumErrRealm: "Invalid realm",
     pveumCopied: "Copied!",
+    tooManyAttempts: "Too many failed login attempts",
+    twoMinutes: "2 minutes",
+    rootPamHint: "Tip: Proxmox root normally uses the Linux PAM realm",
+    retryInPrefix: "Retry in ",
   },
   vi: {
     searchPrompt: "Tìm kiếm hoặc chạy lệnh",
@@ -100,6 +104,10 @@ const LOCALE_EXPECT = {
     pveumErrUsername: "Tên người dùng không hợp lệ",
     pveumErrRealm: "Realm không hợp lệ",
     pveumCopied: "Đã sao chép!",
+    tooManyAttempts: "Quá nhiều lần đăng nhập thất bại",
+    twoMinutes: "2 phút",
+    rootPamHint: "Mẹo: Tài khoản root của Proxmox thường dùng miền Linux PAM",
+    retryInPrefix: "Thử lại sau ",
   },
 };
 
@@ -4702,7 +4710,7 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
     await cdp.closeAllModals();
     executedActions.push("w3-2-manage-clusters-modal-validation");
 
-    // Open Fleet Galaxy via Top Bar dropdown -> verify aggregate metrics + 3-archipelago 3D canvas + RAF cleanup
+    // Open Fleet Galaxy via Top Bar dropdown -> verify aggregate metrics + 3-archipelago 3D canvas + v0.2.1 full-viewport & mutual-exclusion gates + RAF cleanup
     await cdp.clickSelector("#fleet-switcher-pill", "open Fleet Switcher for Fleet Galaxy");
     await cdp.clickSelector(
       '#fleet-switcher-dropdown [data-fleet-galaxy="1"]',
@@ -4715,13 +4723,147 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
        Boolean(document.querySelector('#workspace canvas.prism-canvas')) &&
        (window.__pvePanelDiagnostics?.()?.prism3d?.activeInstances || 0) === 1 &&
        (window.__pvePanelDiagnostics?.()?.prism3d?.instances?.[0]?.archipelagoCount || 0) === 3 &&
-       (window.__pvePanelDiagnostics?.()?.prism3d?.instances?.[0]?.nodeCount || 0) === 5`,
-      "W3-2 Fleet Galaxy rendered 3 cluster cards, 5 global nodes, and 3-archipelago 3D Basalt Matrix",
+       (window.__pvePanelDiagnostics?.()?.prism3d?.instances?.[0]?.nodeCount || 0) === 5 &&
+       (window.__pvePanelDiagnostics?.()?.prism3d?.instances?.[0]?.galaxyParticleCount || 0) >= 8000`,
+      "W3-2 + U21-1 Fleet Galaxy rendered 3 cluster cards, 5 global nodes, 3-archipelago volumetric 3D spiral galaxy (>=8000 particles)",
       12000
     );
-    await checkOverflow("w3-2-fleet-galaxy", "1366x768");
 
-    // Navigate away from Fleet Galaxy -> verify strict 3D RAF teardown
+    // Stage U21-4 Check 2a: Full-Viewport Fleet Galaxy 3D Canvas Geometry Gate at 1366x768 & 1920x1080
+    for (const [vw, vh, vpLabel] of [
+      [1366, 768, "1366x768"],
+      [1920, 1080, "1920x1080"],
+    ]) {
+      await cdp.setViewport(vw, vh, false);
+      await sleep(180);
+      const galGeom = await cdp.evalJs(`(() => {
+        const c = document.querySelector('#workspace canvas.prism-canvas');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        const visTop = Math.max(r.top, 0);
+        const visBot = Math.min(r.bottom, window.innerHeight);
+        const visH = Math.max(0, visBot - visTop);
+        const ratio = visH / window.innerHeight;
+        return {
+          top: Math.round(r.top),
+          height: Math.round(r.height),
+          visH: Math.round(visH),
+          ratio: Number(ratio.toFixed(3)),
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      })()`);
+      if (
+        !galGeom ||
+        galGeom.top >= 140 ||
+        galGeom.ratio < 0.75 ||
+        galGeom.overflow > 1
+      ) {
+        throw new Error(
+          `U21-1 Fleet Galaxy 3D canvas viewport gate failed at ${vpLabel}: ${JSON.stringify(galGeom)}`
+        );
+      }
+    }
+    await cdp.setViewport(1366, 768, false);
+    await sleep(140);
+
+    // Verify segmented mode switch (Galaxy 3D <-> Fleet Details & Table)
+    await cdp.clickSelector(
+      '#workspace [data-galaxy-view-mode-btn="details"]',
+      "U21-1 switch Fleet Galaxy to Details & Table"
+    );
+    await cdp.waitFor(
+      `!document.querySelector('#workspace [data-galaxy-details-pane="1"]')?.hidden &&
+       Boolean(document.querySelector('#workspace [data-galaxy-stage-wrap="1"]')?.hidden)`,
+      "U21-1 Fleet Details & Table pane shown on 1 click",
+      6000
+    );
+    await checkOverflow("u21-fleet-galaxy-details", "1366x768");
+    await cdp.clickSelector(
+      '#workspace [data-galaxy-details-pane="1"] [data-galaxy-view-mode-btn="3d"]',
+      "U21-1 switch back to Galaxy 3D"
+    );
+    await cdp.waitFor(
+      `!document.querySelector('#workspace [data-galaxy-stage-wrap="1"]')?.hidden &&
+       Boolean(document.querySelector('#workspace [data-galaxy-details-pane="1"]')?.hidden)`,
+      "U21-1 Galaxy 3D full-viewport stage restored",
+      6000
+    );
+    await checkOverflow("w3-2-fleet-galaxy", "1366x768");
+    executedActions.push("u21-fleet-galaxy-full-viewport-and-spiral-3d-geometry");
+
+    // Stage U21-4 Check 1: Cluster Switcher Strict Mutual-Exclusion Highlight Check
+    // Currently in All Clusters (Fleet Galaxy) -> ONLY All Clusters (.cluster-item.active) must be active!
+    const assertClusterExclusion = async (expectedClusterId, stepLabel) => {
+      const state = await cdp.evalJs(`(() => {
+        const actives = Array.from(document.querySelectorAll('.cluster-item.active'));
+        return {
+          count: actives.length,
+          ids: actives.map((n) => n.dataset.clusterId || n.dataset.fleetSwitch || (n.dataset.fleetGalaxy ? "__all__" : "")),
+          indActiveCount: document.querySelectorAll('#fleet-switcher-dropdown [data-fleet-switch].active').length,
+          galaxyActive: Boolean(document.querySelector('#fleet-switcher-dropdown [data-fleet-galaxy="1"]')?.classList.contains('active')),
+        };
+      })()`);
+      if (
+        state.count !== 1 ||
+        state.ids[0] !== expectedClusterId ||
+        (expectedClusterId === "__all__" && (!state.galaxyActive || state.indActiveCount !== 0)) ||
+        (expectedClusterId !== "__all__" && (state.galaxyActive || state.indActiveCount !== 1))
+      ) {
+        throw new Error(
+          `U21-2 Cluster Switcher mutual exclusion failed at '${stepLabel}' (expected ${expectedClusterId}): ${JSON.stringify(state)}`
+        );
+      }
+    };
+
+    await assertClusterExclusion("__all__", "in All Clusters (Fleet Galaxy)");
+    // Also verify Manage Clusters modal mutual exclusion while in All Clusters
+    await cdp.clickSelector("#fleet-switcher-pill", "U21-2 open switcher to inspect Manage Clusters in Galaxy mode");
+    await cdp.clickSelector('#fleet-switcher-dropdown [data-fleet-manage="1"]', "U21-2 open Manage Clusters in Galaxy mode");
+    await cdp.waitFor(
+      `Boolean(document.querySelector('#modal-root [data-fleet-galaxy-row="1"]')?.classList.contains('active')) &&
+       document.querySelectorAll('#modal-root [data-fleet-row].active').length === 0 &&
+       document.querySelectorAll('#modal-root [data-fleet-row]').length === 3`,
+      "U21-2 Manage Clusters modal highlights ONLY All Clusters row when in Fleet Galaxy mode",
+      6000
+    );
+    await cdp.closeAllModals();
+
+    // Toggle All Clusters -> prod-dc1 -> All Clusters -> edge-vn -> All Clusters -> homelab-gpu
+    for (const [targetId, selector, expectedLabel] of [
+      ["prod-dc1", '#fleet-switcher-dropdown [data-fleet-switch="prod-dc1"]', "Production DC-1"],
+      ["__all__", '#fleet-switcher-dropdown [data-fleet-galaxy="1"]', null],
+      ["edge-vn", '#fleet-switcher-dropdown [data-fleet-switch="edge-vn"]', "Vietnam Edge"],
+      ["__all__", '#fleet-switcher-dropdown [data-fleet-galaxy="1"]', null],
+      ["homelab-gpu", '#fleet-switcher-dropdown [data-fleet-switch="homelab-gpu"]', "AI GPU Lab"],
+    ]) {
+      await cdp.clickSelector("#fleet-switcher-pill", `U21-2 open switcher -> ${targetId}`);
+      await cdp.clickSelector(selector, `U21-2 select ${targetId}`);
+      if (targetId === "__all__") {
+        await cdp.waitFor(
+          `Boolean(document.querySelector('#workspace [data-fleet-galaxy-view="1"]'))`,
+          "U21-2 returned to Fleet Galaxy",
+          10000
+        );
+      } else {
+        await cdp.waitFor(
+          `(document.getElementById("fleet-pill-name")?.textContent || "").includes(${JSON.stringify(expectedLabel)}) &&
+           !document.querySelector('#workspace [data-fleet-galaxy-view="1"]')`,
+          `U21-2 switched cleanly to ${targetId}`,
+          10000
+        );
+      }
+      await assertClusterExclusion(targetId, `after selecting ${targetId}`);
+    }
+    executedActions.push("u21-cluster-switcher-strict-mutual-exclusion");
+
+    // Re-open Fleet Galaxy briefly then navigate away via tab to verify strict 3D RAF teardown
+    await cdp.clickSelector("#fleet-switcher-pill", "open Fleet Switcher for RAF teardown check");
+    await cdp.clickSelector('#fleet-switcher-dropdown [data-fleet-galaxy="1"]', "open Fleet Galaxy for RAF teardown");
+    await cdp.waitFor(
+      `(window.__pvePanelDiagnostics?.()?.prism3d?.activeInstances || 0) === 1`,
+      "Fleet Galaxy 3D instance mounted before RAF teardown check",
+      10000
+    );
     await clickWorkspaceTab("summary", "leave Fleet Galaxy to summary");
     await cdp.waitFor(
       `window.__pvePanelDiagnostics?.()?.prism3d?.activeInstances === 0 &&
@@ -6410,10 +6552,38 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         })()`);
         await cdp.waitFor(
           `document.getElementById("auth-banner")?.dataset?.rateLimited === "1" &&
-           (document.getElementById("auth-banner")?.textContent || "").includes("Too many failed login attempts") &&
-           (document.getElementById("auth-banner")?.textContent || "").includes("2 minutes")`,
-          "S2 429 rate-limit banner rendered with retry-after duration",
+           (document.getElementById("auth-banner")?.textContent || "").includes(${JSON.stringify(L.tooManyAttempts)}) &&
+           (document.getElementById("auth-banner")?.textContent || "").includes(${JSON.stringify(L.twoMinutes)}) &&
+           (document.getElementById("auth-banner")?.textContent || "").includes(${JSON.stringify(L.retryInPrefix)})`,
+          "S2 429 rate-limit banner rendered with retry-after duration & live countdown",
           8000
+        );
+        // Stage U21-2: Verify live second-by-second countdown ticks down & root+pve PAM realm hint
+        const s2Tick1 = await cdp.evalJs(`Number(document.getElementById("auth-banner")?.dataset?.retryAfterSecs || 0)`);
+        await sleep(1250);
+        const s2Tick2 = await cdp.evalJs(`Number(document.getElementById("auth-banner")?.dataset?.retryAfterSecs || 0)`);
+        if (!(s2Tick1 > 0 && s2Tick2 > 0 && s2Tick2 < s2Tick1)) {
+          throw new Error(`U21-2 live 429 countdown did not tick down: t1=${s2Tick1}, t2=${s2Tick2}`);
+        }
+        await cdp.evalJs(`(() => {
+          const u = document.getElementById("login-username");
+          const r = document.getElementById("login-realm");
+          u.value = "root";
+          u.dispatchEvent(new Event("input", { bubbles: true }));
+          r.value = "pve";
+          r.dispatchEvent(new Event("change", { bubbles: true }));
+        })()`);
+        await cdp.waitFor(
+          `!document.getElementById("login-realm-hint")?.hidden &&
+           (document.getElementById("login-realm-hint")?.textContent || "").includes(${JSON.stringify(L.rootPamHint)})`,
+          "U21-2 root+pve Linux PAM realm hint displayed",
+          5000
+        );
+        await cdp.clickSelector('#login-realm-hint [data-login-switch-pam="1"]', "U21-2 click Switch to PAM");
+        await cdp.waitFor(
+          `document.getElementById("login-realm")?.value === "pam" && Boolean(document.getElementById("login-realm-hint")?.hidden)`,
+          "U21-2 Switch to PAM button set realm=pam and hid hint",
+          5000
         );
         await cdp.evalJs(`(() => {
           if (window.__qaOrigFetch) {
@@ -6423,10 +6593,69 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         })()`);
         await assertNoXss("s2-rate-limit-banner");
         executedActions.push("s2-isolated-429-lockout-and-dynamic-remember-ui");
+        executedActions.push("u21-login-live-countdown-and-root-pam-hint");
       } finally {
         if (s2Proc?.pid) {
           killPidTree(s2Proc.pid);
         }
+      }
+    }
+
+    // Stage U21-2 Secondary Server Verification: Default Progressive Login Cooldown (1-5 -> 401, 6 -> 15s 429)
+    {
+      const u21Port = await getFreePort();
+      const u21BaseUrl = `http://127.0.0.1:${u21Port}`;
+      const u21TempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pve-panel-qa-u21-"));
+      const u21Args = [
+        "--mock-pve",
+        "--listen",
+        `127.0.0.1:${u21Port}`,
+        "--data-dir",
+        u21TempDir,
+        "--trusted-proxies",
+        "127.0.0.1/32",
+      ];
+      const u21Proc = trackPanelProc(
+        spawn(panelBin, u21Args, {
+          cwd: spawnCwd,
+          stdio: ["ignore", "pipe", "pipe"],
+        })
+      );
+      try {
+        await waitForHttpOk(`${u21BaseUrl}/api/meta`, 15000);
+        for (let i = 1; i <= 5; i++) {
+          const r = await fetch(`${u21BaseUrl}/api/auth/login`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Forwarded-For": "203.0.113.55",
+            },
+            body: JSON.stringify({ username: "root", realm: "pam", password: `wrong-${i}` }),
+          });
+          if (r.status !== 401) {
+            throw new Error(`U21-2 expected 401 on attempt ${i}, got ${r.status}`);
+          }
+        }
+        const r6 = await fetch(`${u21BaseUrl}/api/auth/login`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Forwarded-For": "203.0.113.55",
+          },
+          body: JSON.stringify({ username: "root", realm: "pam", password: "wrong-6" }),
+        });
+        const retry6 = Number.parseInt(r6.headers.get("retry-after") || "0", 10);
+        if (r6.status !== 429 || retry6 < 14 || retry6 > 15) {
+          throw new Error(
+            `U21-2 expected 429 with 15s progressive cooldown on attempt 6, got status=${r6.status} retry=${retry6}`
+          );
+        }
+        executedActions.push("u21-progressive-login-cooldown-15s-tier");
+      } finally {
+        if (u21Proc?.pid) {
+          killPidTree(u21Proc.pid);
+        }
+        fs.rmSync(u21TempDir, { recursive: true, force: true });
       }
     }
 

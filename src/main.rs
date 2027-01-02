@@ -1,8 +1,9 @@
 use clap::Parser;
 use pve_panel::auth::AuthManager;
+use pve_panel::auth::jail::run_cli_auth_unlock;
 use pve_panel::config::{
-    AppConfig, CliArgs, CliCommand, ConfigCommand, DoctorArgs, McpCommand, McpStdioArgs,
-    run_cli_config_migrate,
+    AppConfig, AuthCommand, CliArgs, CliCommand, ConfigCommand, DoctorArgs, McpCommand,
+    McpStdioArgs, run_cli_config_migrate,
 };
 use pve_panel::doctor::{build_cli_diagnostics, build_live_diagnostics, print_doctor_report};
 use pve_panel::error::sanitize_secrets;
@@ -326,6 +327,22 @@ async fn main() {
                 McpCommand::Stdio(args) => {
                     if let Err(err) = run_mcp_stdio(config, args).await {
                         eprintln!("pve-panel mcp stdio error: {}", sanitize_secrets(&err));
+                        std::process::exit(1);
+                    }
+                }
+            },
+            CliCommand::Auth { action } => match action {
+                AuthCommand::Unlock(args) => {
+                    if let Err(err) = run_cli_auth_unlock(
+                        &config.data_dir,
+                        args.ip.as_deref(),
+                        args.all,
+                        args.json,
+                    ) {
+                        eprintln!(
+                            "pve-panel auth unlock error: {}",
+                            sanitize_secrets(&err.to_string())
+                        );
                         std::process::exit(1);
                     }
                 }

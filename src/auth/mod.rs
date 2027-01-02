@@ -114,11 +114,12 @@ impl AuthManager {
                 }
             });
         let idle_timeout = Duration::from_secs(config.session_idle_mins.saturating_mul(60));
-        let jail = Arc::new(LoginJail::new(
+        let jail = Arc::new(LoginJail::new_with_data_dir(
             config.max_login_failures,
             config.login_window_secs,
             config.ban_duration_secs,
             !config.public_mode,
+            Some(config.data_dir.clone()),
         ));
         Arc::new(Self {
             mode,

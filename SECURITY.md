@@ -4,7 +4,8 @@
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `0.1.x` | Yes | Active development & security fixes |
+| `0.2.x` | Yes | Active development & security fixes |
+| `0.1.x` | Maintenance | Upgrade to `0.2.x` recommended |
 | `< 0.1.0` | No | Pre-release snapshots |
 
 ---
@@ -63,7 +64,7 @@ To report a security vulnerability privately:
 | **Default Session Idle** | `480` minutes (override with `--session-idle-mins`) | `30` minutes (override with `--session-idle-mins`) |
 | **Remember-Me Default** | Checked (`remember_me_days = 7`; server idle expiry still enforced) | Unchecked by default (opt-in; server idle expiry still enforced) |
 | **Passwordless Auto-Entry** | Loopback only (guarded against DNS rebinding via `Host`/`:authority` & `Origin`) | **Strictly disabled** (even on loopback) |
-| **Built-In Fail2ban (`429`)** | Active for non-loopback peers; loopback exempt | **Active for all client IPs including loopback** |
+| **Built-In Fail2ban (`429`)** | Progressive cooldown (`1–5: 0s`, `6–7: 15s`, `8–14: 60s`, `>=15: 900s` ban) for non-loopback peers; loopback exempt; live `pve-panel auth unlock` | **Progressive cooldown & hard ban enforced for all client IPs including loopback**; live `pve-panel auth unlock` |
 | **`--public-origins`** | Normalized `http://` or `https://` allowlist | **Strictly `https://` only** (`http://` rejected at startup) |
 | **Anti-CSRF & CSWSH** | Constant-time `X-Panel-CSRF` + scheme-aware `Origin` vs `Host`/`:authority` on HTTP mutations, login/TFA, and all `/ws/*` upgrades | Same strict enforcement over TLS 1.3 / ALPN `h2` |
 | **OWASP Headers** | Universal CSP (`default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:`), `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` | Same + mandatory HSTS |

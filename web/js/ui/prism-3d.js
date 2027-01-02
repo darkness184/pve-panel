@@ -99,6 +99,8 @@ export const METRIC_MODES = Object.freeze([
 
 const LIGHT_DIR = normalize3({ x: -0.46, y: 0.82, z: 0.34 });
 const ARCHIPELAGO_ACCENTS = ["#e57000", "#38bdf8", "#a855f7", "#22c55e", "#f59e0b", "#ec4899"];
+const DEFAULT_GALAXY_PARTICLE_COUNT = 10400;
+const SPIRAL_GALAXY_CACHE = new Map();
 
 // Module-level active instance registry for lifecycle diagnostics
 const mountedInstances = new Set();
@@ -983,6 +985,189 @@ function generateCosmicBackground(seedKey = "cosmos") {
 }
 
 /**
+ * Generates a deterministic 3D volumetric logarithmic spiral galaxy particle field
+ * (8,000–15,000 particles, default 10,400) in real 3D world coordinates with Gaussian
+ * disc thickness, warm luminous core -> cyan/indigo/violet spiral arms, dark dust
+ * lanes, outer stellar halo, and differential Keplerian angular velocity (`keplerOmega`).
+ *
+ * Results are cached by `(seedKey, count, radius)` so per-frame scene rebuilds cost O(1).
+ */
+export function generateSpiralGalaxyField(
+  seedKey = "cosmos",
+  { count = DEFAULT_GALAXY_PARTICLE_COUNT, radius = 1280, canvas2dStride = 8 } = {}
+) {
+  const safeCount = clamp(Math.floor(Number(count) || DEFAULT_GALAXY_PARTICLE_COUNT), 1000, 20000);
+  const safeRadius = clamp(Number(radius) || 1280, 420, 3600);
+  const stride = clamp(Math.floor(Number(canvas2dStride) || 8), 1, 32);
+  const cacheKey = `${seedKey}|${safeCount}|${Math.round(safeRadius)}|${stride}`;
+  const cached = SPIRAL_GALAXY_CACHE.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const rng = seededRand(hashSeed(`spiral:${cacheKey}`));
+  const gauss = () => {
+    const u1 = Math.max(1e-6, rng());
+    const u2 = rng();
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(Math.PI * 2.0 * u2);
+  };
+
+  // Packed per-particle GPU buffer (11 floats per vertex):
+  // [0] baseAngle, [1] radialDist, [2] baseY, [3] keplerOmega,
+  // [4] r, [5] g, [6] b, [7] alpha,
+  // [8] size, [9] isDust (0 or 1), [10] twinklePhase
+  const FLOATS_PER_PARTICLE = 11;
+  const packed = new Float32Array(safeCount * FLOATS_PER_PARTICLE);
+
+  const coreCutoff = Math.floor(safeCount * 0.18);
+  const armCutoff = Math.floor(safeCount * 0.82);
+  const dustCutoff = Math.floor(safeCount * 0.92);
+  const armCount = 3;
+  const yCenterOffset = -28; // slightly below ecliptic plane so Node Reactor Suns float in the heart
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let dustCount = 0;
+
+  for (let i = 0; i < safeCount; i++) {
+    const o = i * FLOATS_PER_PARTICLE;
+    let baseAngle = 0;
+    let radialDist = 0;
+    let baseY = yCenterOffset;
+    let keplerOmega = 0.03;
+    let r = 1.0;
+    let g = 0.94;
+    let b = 0.82;
+    let alpha = 0.65;
+    let size = 2.2;
+    let isDust = 0;
+    const twinklePhase = rng() * Math.PI * 2;
+
+    if (i < coreCutoff) {
+      // Warm luminous galactic bulge (18%)
+      const u = Math.pow(rng(), 1.85);
+      radialDist = u * safeRadius * 0.24;
+      baseAngle = rng() * Math.PI * 2;
+      const thickness = (1.0 - u * 0.55) * 46;
+      baseY = yCenterOffset + clamp(gauss() * thickness, -120, 120);
+      keplerOmega = 0.048 / (0.35 + Math.sqrt(Math.max(0.02, radialDist / safeRadius)));
+
+      // Warm ivory -> amber gold transition
+      const tCore = clamp(u * 1.15, 0, 1);
+      r = 1.0;
+      g = 0.95 - tCore * 0.28;
+      b = 0.84 - tCore * 0.44;
+      alpha = 0.42 + (1 - u) * 0.5;
+      size = 1.8 + (1 - u) * 2.8 + rng() * 1.4;
+    } else if (i < armCutoff) {
+      // 3 Logarithmic Spiral Arms (64%): core gold -> cyan -> indigo -> violet
+      const armIdx = i % armCount;
+      const u = Math.pow(rng(), 0.78);
+      const normR = 0.08 + u * 0.92;
+      radialDist = normR * safeRadius;
+      const spiralTwist = Math.log(1.0 + normR * 7.8) * 1.92;
+      const armSpread = gauss() * (0.14 + normR * 0.26);
+      baseAngle = (armIdx * Math.PI * 2) / armCount + spiralTwist + armSpread;
+      const discSigma = 36 * Math.exp(-normR * 1.35) + 12;
+      baseY = yCenterOffset + clamp(gauss() * discSigma, -140, 140);
+      keplerOmega = 0.036 / (0.28 + Math.sqrt(normR));
+
+      // Smooth radial spectral palette: warm gold -> cyan -> indigo -> violet
+      if (normR < 0.34) {
+        const k = clamp((normR - 0.08) / 0.26, 0, 1);
+        r = 1.0 * (1 - k) + 0.28 * k;
+        g = 0.82 * (1 - k) + 0.80 * k;
+        b = 0.56 * (1 - k) + 0.98 * k;
+      } else if (normR < 0.68) {
+        const k = clamp((normR - 0.34) / 0.34, 0, 1);
+        r = 0.28 * (1 - k) + 0.44 * k;
+        g = 0.80 * (1 - k) + 0.46 * k;
+        b = 0.98 * (1 - k) + 0.97 * k;
+      } else {
+        const k = clamp((normR - 0.68) / 0.32, 0, 1);
+        r = 0.44 * (1 - k) + 0.68 * k;
+        g = 0.46 * (1 - k) + 0.35 * k;
+        b = 0.97 * (1 - k) + 0.96 * k;
+      }
+      // Occasional bright OB blue-white star knots inside spiral arms
+      if (rng() > 0.94) {
+        r = Math.min(1, r + 0.35);
+        g = Math.min(1, g + 0.32);
+        b = 1.0;
+        size = 3.2 + rng() * 2.4;
+        alpha = 0.72 + rng() * 0.26;
+      } else {
+        size = 1.2 + rng() * 2.3;
+        alpha = 0.28 + (1 - normR * 0.48) * 0.46;
+      }
+    } else if (i < dustCutoff) {
+      // Subtle Dark Dust Lanes nestled along inner spiral arm edges (10%)
+      const armIdx = i % armCount;
+      const u = Math.pow(rng(), 0.88);
+      const normR = 0.14 + u * 0.74;
+      radialDist = normR * safeRadius;
+      const spiralTwist = Math.log(1.0 + normR * 7.8) * 1.92 - 0.15;
+      baseAngle = (armIdx * Math.PI * 2) / armCount + spiralTwist + gauss() * (0.09 + normR * 0.12);
+      baseY = yCenterOffset + clamp(gauss() * 14, -42, 42);
+      keplerOmega = 0.036 / (0.28 + Math.sqrt(normR));
+      r = 0.03;
+      g = 0.045;
+      b = 0.095;
+      alpha = 0.32 + rng() * 0.22;
+      size = 7.5 + rng() * 8.5;
+      isDust = 1;
+      dustCount += 1;
+    } else {
+      // Outer 3D Stellar Halo for deep vertical parallax when pitching/orbiting (8%)
+      const normR = 0.35 + Math.pow(rng(), 0.7) * 0.92;
+      radialDist = normR * safeRadius;
+      baseAngle = rng() * Math.PI * 2;
+      baseY = yCenterOffset + clamp(gauss() * 185, -420, 420);
+      keplerOmega = 0.014 / (0.45 + Math.sqrt(normR));
+      const warmHalo = rng() > 0.62;
+      r = warmHalo ? 0.98 : 0.74;
+      g = warmHalo ? 0.88 : 0.87;
+      b = warmHalo ? 0.72 : 1.0;
+      alpha = 0.26 + rng() * 0.45;
+      size = 1.1 + rng() * 1.9;
+    }
+
+    if (baseY < minY) minY = baseY;
+    if (baseY > maxY) maxY = baseY;
+
+    packed[o] = baseAngle;
+    packed[o + 1] = radialDist;
+    packed[o + 2] = baseY;
+    packed[o + 3] = keplerOmega;
+    packed[o + 4] = r;
+    packed[o + 5] = g;
+    packed[o + 6] = b;
+    packed[o + 7] = alpha;
+    packed[o + 8] = size;
+    packed[o + 9] = isDust;
+    packed[o + 10] = twinklePhase;
+  }
+
+  const field = {
+    seedKey: cacheKey,
+    count: safeCount,
+    dustCount,
+    radius: safeRadius,
+    canvas2dStride: stride,
+    floatsPerParticle: FLOATS_PER_PARTICLE,
+    packed,
+    yRange: { min: minY, max: maxY },
+  };
+
+  if (SPIRAL_GALAXY_CACHE.size >= 12) {
+    const oldest = SPIRAL_GALAXY_CACHE.keys().next().value;
+    if (oldest !== undefined) SPIRAL_GALAXY_CACHE.delete(oldest);
+  }
+  SPIRAL_GALAXY_CACHE.set(cacheKey, field);
+  return field;
+}
+
+/**
  * Builds the default Living Stellar Cosmos 3D scene (`cosmos` lens):
  * - Node Reactor Suns driven by CPU load & thermal °C / power W sensors
  * - Running QEMU/LXC guests on Keplerian orbital rings
@@ -1387,11 +1572,20 @@ export function buildStellarCosmosScene({
     }
   });
 
-  const bg = generateCosmicBackground(
-    effectiveNodes.map((n) => n.node).join("|") || "cosmos-empty"
-  );
+  const seedName = effectiveNodes.map((n) => n.node).join("|") || "cosmos-empty";
+  const bg = generateCosmicBackground(seedName);
   const spanX = Math.max(280, cols * pitchX);
   const spanZ = Math.max(280, rows * pitchZ);
+  let boundingRadius = 180;
+  for (const isl of islands) {
+    const r = Math.hypot(isl.cx, isl.cz) + isl.radius;
+    if (r > boundingRadius) boundingRadius = r;
+  }
+  const galaxyField = generateSpiralGalaxyField(`cluster:${seedName}`, {
+    count: DEFAULT_GALAXY_PARTICLE_COUNT,
+    radius: Math.max(920, boundingRadius * 2.45),
+    canvas2dStride: 8,
+  });
   const fitDistance = clamp(Math.max(spanX, spanZ) * 1.15 + 190, 440, 1400);
 
   return {
@@ -1408,6 +1602,8 @@ export function buildStellarCosmosScene({
     ioBeams,
     stars: bg.stars,
     nebulae: bg.nebulae,
+    galaxyField,
+    boundingRadius,
     maxClusterIoBps,
     fitDistance,
     gridExtent: 560,
@@ -1572,6 +1768,16 @@ export function buildGalaxyStellarScene(
   const bg = generateCosmicBackground("galaxy-cosmos");
   const spanX = Math.max(380, cols * spacingX);
   const spanZ = Math.max(380, rows * spacingZ);
+  let boundingRadius = 260;
+  for (const arch of archipelagos) {
+    const r = Math.hypot(arch.cx, arch.cz) + arch.radius;
+    if (r > boundingRadius) boundingRadius = r;
+  }
+  const galaxyField = generateSpiralGalaxyField("galaxy-cosmos", {
+    count: DEFAULT_GALAXY_PARTICLE_COUNT,
+    radius: Math.max(1280, boundingRadius * 1.85),
+    canvas2dStride: 8,
+  });
   const fitDistance = clamp(Math.max(spanX, spanZ) * 1.06 + 250, 560, 2700);
 
   return {
@@ -1588,6 +1794,8 @@ export function buildGalaxyStellarScene(
     ioBeams,
     stars: bg.stars,
     nebulae: bg.nebulae,
+    galaxyField,
+    boundingRadius,
     maxClusterIoBps,
     fitDistance,
     gridExtent: Math.min(2200, Math.ceil(maxExtent / 80) * 80),
@@ -1976,6 +2184,88 @@ void main() {
   fragColor = vec4(acesToneMap(hdr), vColor.a * halo);
 }`;
 
+const GL_GALAXY_VERT = `#version 300 es
+precision highp float;
+in vec4 aOrbit;   // baseAngle, radialDist, baseY, keplerOmega
+in vec4 aColor;   // r, g, b, alpha
+in vec3 aExtra;   // size, isDust, twinklePhase
+uniform vec3 uEye;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec2 uViewport;
+uniform vec2 uPan;
+uniform float uFocal;
+uniform float uDpr;
+uniform float uTime;
+uniform float uPassDust;
+out vec4 vColor;
+out float vIsDust;
+void main() {
+  float matchPass = abs(aExtra.y - uPassDust);
+  if (matchPass > 0.25) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec4(0.0);
+    vIsDust = aExtra.y;
+    return;
+  }
+  float angle = aOrbit.x + uTime * aOrbit.w;
+  float wx = cos(angle) * aOrbit.y;
+  float wz = sin(angle) * aOrbit.y;
+  float wy = aOrbit.z + sin(uTime * 0.55 + aExtra.z) * 3.0;
+
+  vec3 rel = vec3(wx, wy, wz) - uEye;
+  float zCam = dot(rel, uFwd);
+  if (zCam <= 42.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    gl_PointSize = 0.0;
+    vColor = vec4(0.0);
+    vIsDust = aExtra.y;
+    return;
+  }
+  float xCam = dot(rel, uRight);
+  float yCam = dot(rel, uUp);
+  float scale = uFocal / max(60.0, zCam);
+  float sx = uViewport.x * 0.5 + uPan.x + xCam * scale;
+  float sy = uViewport.y * 0.54 + uPan.y - yCam * scale;
+  vec2 ndc = vec2(
+    (sx / max(1.0, uViewport.x)) * 2.0 - 1.0,
+    1.0 - (sy / max(1.0, uViewport.y)) * 2.0
+  );
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  float twinkle = aExtra.y > 0.5 ? 1.0 : (0.76 + 0.24 * sin(uTime * 1.9 + aExtra.z));
+  float depthFade = clamp(1.25 - zCam / 4200.0, 0.16, 1.0);
+  float ptSize = clamp(aExtra.x * scale * 1.65 * uDpr, aExtra.y > 0.5 ? 4.0 : 1.4, aExtra.y > 0.5 ? 42.0 : 18.0);
+  gl_PointSize = ptSize;
+  vColor = vec4(aColor.rgb, aColor.a * twinkle * depthFade);
+  vIsDust = aExtra.y;
+}`;
+
+const GL_GALAXY_FRAG = `#version 300 es
+precision highp float;
+in vec4 vColor;
+in float vIsDust;
+out vec4 fragColor;
+vec3 acesToneMap(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+void main() {
+  if (vColor.a <= 0.002) discard;
+  vec2 d = gl_PointCoord - 0.5;
+  float dist = length(d) * 2.0;
+  if (dist > 1.0) discard;
+  if (vIsDust > 0.5) {
+    float soft = pow(max(0.0, 1.0 - dist), 1.8);
+    fragColor = vec4(vColor.rgb, vColor.a * soft);
+    return;
+  }
+  float core = exp(-dist * dist * 5.2);
+  float halo = pow(max(0.0, 1.0 - dist), 2.1);
+  vec3 hdr = vColor.rgb * (core * 2.1 + halo * 0.72);
+  fragColor = vec4(acesToneMap(hdr), vColor.a * halo);
+}`;
+
 function compileGlShader(gl, type, src) {
   const sh = gl.createShader(type);
   if (!sh) return null;
@@ -2036,9 +2326,11 @@ function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
 
   const bgProg = linkGlProgram(gl, GL_BG_VERT, GL_BG_FRAG);
   const spProg = linkGlProgram(gl, GL_SPRITE_VERT, GL_SPRITE_FRAG);
-  if (!bgProg || !spProg) {
+  const galProg = linkGlProgram(gl, GL_GALAXY_VERT, GL_GALAXY_FRAG);
+  if (!bgProg || !spProg || !galProg) {
     if (bgProg) gl.deleteProgram(bgProg);
     if (spProg) gl.deleteProgram(spProg);
+    if (galProg) gl.deleteProgram(galProg);
     return null;
   }
 
@@ -2069,7 +2361,22 @@ function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
   gl.vertexAttribPointer(spColLoc, 4, gl.FLOAT, false, stride, 2 * 4);
   gl.enableVertexAttribArray(spSizeLoc);
   gl.vertexAttribPointer(spSizeLoc, 1, gl.FLOAT, false, stride, 6 * 4);
-  if (spVao) gl.bindVertexArray(null);
+
+  const galVao = gl.createVertexArray ? gl.createVertexArray() : null;
+  const galBuf = gl.createBuffer();
+  if (galVao) gl.bindVertexArray(galVao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, galBuf);
+  const galOrbitLoc = gl.getAttribLocation(galProg, "aOrbit");
+  const galColLoc = gl.getAttribLocation(galProg, "aColor");
+  const galExtraLoc = gl.getAttribLocation(galProg, "aExtra");
+  const galStride = 11 * 4;
+  gl.enableVertexAttribArray(galOrbitLoc);
+  gl.vertexAttribPointer(galOrbitLoc, 4, gl.FLOAT, false, galStride, 0);
+  gl.enableVertexAttribArray(galColLoc);
+  gl.vertexAttribPointer(galColLoc, 4, gl.FLOAT, false, galStride, 4 * 4);
+  gl.enableVertexAttribArray(galExtraLoc);
+  gl.vertexAttribPointer(galExtraLoc, 3, gl.FLOAT, false, galStride, 8 * 4);
+  if (galVao) gl.bindVertexArray(null);
 
   const uTime = gl.getUniformLocation(bgProg, "uTime");
   const uYaw = gl.getUniformLocation(bgProg, "uYaw");
@@ -2078,11 +2385,24 @@ function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
   const uIsCosmos = gl.getUniformLocation(bgProg, "uIsCosmos");
   const uViewport = gl.getUniformLocation(spProg, "uViewport");
 
+  const uGalEye = gl.getUniformLocation(galProg, "uEye");
+  const uGalFwd = gl.getUniformLocation(galProg, "uFwd");
+  const uGalRight = gl.getUniformLocation(galProg, "uRight");
+  const uGalUp = gl.getUniformLocation(galProg, "uUp");
+  const uGalViewport = gl.getUniformLocation(galProg, "uViewport");
+  const uGalPan = gl.getUniformLocation(galProg, "uPan");
+  const uGalFocal = gl.getUniformLocation(galProg, "uFocal");
+  const uGalDpr = gl.getUniformLocation(galProg, "uDpr");
+  const uGalTime = gl.getUniformLocation(galProg, "uTime");
+  const uGalPassDust = gl.getUniformLocation(galProg, "uPassDust");
+
+  let cachedGalaxySeedKey = "";
+  let cachedGalaxyCount = 0;
   let disposed = false;
 
   return {
     gl,
-    render({ width, height, dpr, timeSec, yaw, pitch, isLight, isCosmos, sprites }) {
+    render({ width, height, dpr, timeSec, yaw, pitch, isLight, isCosmos, sprites, galaxyField, basis }) {
       if (disposed) return;
       gl.viewport(0, 0, Math.round(width * dpr), Math.round(height * dpr));
       gl.disable(gl.BLEND);
@@ -2098,6 +2418,47 @@ function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
       gl.uniform1f(uIsLight, isLight ? 1.0 : 0.0);
       gl.uniform1f(uIsCosmos, isCosmos ? 1.0 : 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+      // 3D Volumetric Logarithmic Spiral Galaxy VBO Pass (8,000–15,000 particles)
+      if (isCosmos && galaxyField && galaxyField.packed && basis) {
+        if (cachedGalaxySeedKey !== galaxyField.seedKey) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, galBuf);
+          gl.bufferData(gl.ARRAY_BUFFER, galaxyField.packed, gl.STATIC_DRAW);
+          cachedGalaxySeedKey = galaxyField.seedKey;
+          cachedGalaxyCount = galaxyField.count;
+        }
+        if (cachedGalaxyCount > 0) {
+          gl.useProgram(galProg);
+          if (galVao) gl.bindVertexArray(galVao);
+          else {
+            gl.bindBuffer(gl.ARRAY_BUFFER, galBuf);
+            gl.vertexAttribPointer(galOrbitLoc, 4, gl.FLOAT, false, galStride, 0);
+            gl.vertexAttribPointer(galColLoc, 4, gl.FLOAT, false, galStride, 4 * 4);
+            gl.vertexAttribPointer(galExtraLoc, 3, gl.FLOAT, false, galStride, 8 * 4);
+          }
+          gl.uniform3f(uGalEye, basis.eye.x, basis.eye.y, basis.eye.z);
+          gl.uniform3f(uGalFwd, basis.fwd.x, basis.fwd.y, basis.fwd.z);
+          gl.uniform3f(uGalRight, basis.right.x, basis.right.y, basis.right.z);
+          gl.uniform3f(uGalUp, basis.up.x, basis.up.y, basis.up.z);
+          gl.uniform2f(uGalViewport, width, height);
+          gl.uniform2f(uGalPan, basis.cam.panX || 0, basis.cam.panY || 0);
+          gl.uniform1f(uGalFocal, basis.focal);
+          gl.uniform1f(uGalDpr, dpr);
+          gl.uniform1f(uGalTime, timeSec);
+
+          gl.enable(gl.BLEND);
+          // Pass 1: subtle dark dust lanes (normal alpha blend)
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.uniform1f(uGalPassDust, 1.0);
+          gl.drawArrays(gl.POINTS, 0, cachedGalaxyCount);
+
+          // Pass 2: additive luminous spiral arms, core bulge & outer halo
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+          gl.uniform1f(uGalPassDust, 0.0);
+          gl.drawArrays(gl.POINTS, 0, cachedGalaxyCount);
+          gl.disable(gl.BLEND);
+        }
+      }
 
       if (sprites && sprites.length > 0) {
         const data = new Float32Array(sprites.length * 7);
@@ -2135,10 +2496,13 @@ function createWebGl2Backdrop(glCanvas, { allowSoftware = false } = {}) {
       try {
         if (bgVao && gl.deleteVertexArray) gl.deleteVertexArray(bgVao);
         if (spVao && gl.deleteVertexArray) gl.deleteVertexArray(spVao);
+        if (galVao && gl.deleteVertexArray) gl.deleteVertexArray(galVao);
         if (bgBuf) gl.deleteBuffer(bgBuf);
         if (spBuf) gl.deleteBuffer(spBuf);
+        if (galBuf) gl.deleteBuffer(galBuf);
         if (bgProg) gl.deleteProgram(bgProg);
         if (spProg) gl.deleteProgram(spProg);
+        if (galProg) gl.deleteProgram(galProg);
         // Never invoke WEBGL_lose_context.loseContext() — Chromium logs a console warning.
         glCanvas.width = 1;
         glCanvas.height = 1;
@@ -2321,6 +2685,7 @@ export function createPrism3dView({
   scope = "cluster",
   nodeName = null,
   compact = false,
+  overlayToolbar = false,
   galaxyClusters = null,
   onJumpToClusterResource = null,
   initialLens = "cosmos",
@@ -2334,6 +2699,7 @@ export function createPrism3dView({
   let autoRotate = false;
   let particlesEnabled = true;
   let hudVisible = true;
+  let userAdjustedCamera = false;
   let fullscreenMode = "none"; // none | native | theater
   let rafId = null;
   let lastFrameTimeMs = 0;
@@ -2623,18 +2989,6 @@ export function createPrism3dView({
     hidden: true,
   });
 
-  const stageEl = el(
-    "div",
-    { className: `prism-stage is-lens-${lens}${compact ? " is-compact" : ""}` },
-    glCanvas,
-    canvas,
-    hudEl,
-    lockHudEl,
-    radialMenuEl,
-    dragBannerEl,
-    inspectorEl
-  );
-
   const legendBarEl = el("div", { className: "prism-legend-bar muted" });
 
   function renderLegendBar() {
@@ -2666,15 +3020,31 @@ export function createPrism3dView({
   }
   renderLegendBar();
 
+  const stageEl = el(
+    "div",
+    {
+      className: `prism-stage is-lens-${lens}${compact ? " is-compact" : ""}${overlayToolbar ? " is-overlay-toolbar" : ""}`,
+    },
+    glCanvas,
+    canvas,
+    overlayToolbar ? toolbarEl : null,
+    hudEl,
+    lockHudEl,
+    radialMenuEl,
+    dragBannerEl,
+    inspectorEl,
+    overlayToolbar ? legendBarEl : null
+  );
+
   const rootEl = el(
     "div",
     {
-      className: `prism-matrix-root is-lens-${lens}${compact ? " is-compact" : ""}`,
+      className: `prism-matrix-root is-lens-${lens}${compact ? " is-compact" : ""}${overlayToolbar ? " is-overlay-toolbar" : ""}`,
       dataset: { prismScope: scope, prismNode: currentNodeScope || "", prismLensActive: lens },
     },
-    toolbarEl,
+    overlayToolbar ? null : toolbarEl,
     stageEl,
-    legendBarEl
+    overlayToolbar ? null : legendBarEl
   );
 
   // ---------------------------------------------------------------------------
@@ -2758,9 +3128,15 @@ export function createPrism3dView({
 
     scene = nextScene;
     if (initialFit) {
+      userAdjustedCamera = false;
       camState.camera = createDefaultCamera({
-        distance: nextScene.fitDistance,
+        distance: computeAspectAwareFitDistance(nextScene),
         zoom: compact ? 1.12 : 1.0,
+        targetX: 0,
+        targetY: lens === "cosmos" ? 10 : 16,
+        targetZ: 0,
+        panX: 0,
+        panY: 0,
       });
       camState.velYaw = 0;
       camState.velPitch = 0;
@@ -2827,15 +3203,32 @@ export function createPrism3dView({
     wakeLoop();
   }
 
+  function computeAspectAwareFitDistance(targetScene) {
+    const baseDist = targetScene?.fitDistance || (compact ? 560 : 680);
+    const boundR = Number(targetScene?.boundingRadius) || 0;
+    if (boundR <= 0) return baseDist;
+    const minDim = Math.max(260, Math.min(viewportW, viewportH));
+    const zoomFactor = compact ? 1.12 : 1.0;
+    const focal = 760 * zoomFactor;
+    const sphereDist = (boundR * focal) / (minDim * 0.41);
+    return clamp(Math.max(baseDist * 0.85, sphereDist), 380, 2900);
+  }
+
   function fitScene() {
+    userAdjustedCamera = false;
     flyToTargetId = null;
     lockHudEl.hidden = true;
     lastLockHudSig = "";
     closeRadialMenu();
-    const dist = scene?.fitDistance || (compact ? 560 : 680);
+    const dist = computeAspectAwareFitDistance(scene);
     camState.camera = createDefaultCamera({
       distance: dist,
       zoom: compact ? 1.12 : 1.0,
+      targetX: 0,
+      targetY: lens === "cosmos" ? 10 : 16,
+      targetZ: 0,
+      panX: 0,
+      panY: 0,
     });
     camState.velYaw = 0;
     camState.velPitch = 0;
@@ -2895,6 +3288,7 @@ export function createPrism3dView({
 
   function lockFlyToTarget(targetId) {
     if (!targetId || !scene) return;
+    userAdjustedCamera = true;
     flyToTargetId = targetId;
     camState.velTargetX = 0;
     camState.velTargetY = 0;
@@ -3559,6 +3953,7 @@ export function createPrism3dView({
     const w = Math.max(240, Math.floor(rect.width || stageEl.clientWidth || 800));
     const h = Math.max(220, Math.floor(rect.height || stageEl.clientHeight || (compact ? 340 : 520)));
     const dpr = Math.min(2, typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+    const sizeChanged = w !== viewportW || h !== viewportH;
     viewportW = w;
     viewportH = h;
     const pw = Math.round(w * dpr);
@@ -3574,41 +3969,100 @@ export function createPrism3dView({
     if (ctx) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
+    if (sizeChanged && scene && !userAdjustedCamera && !flyToTargetId) {
+      camState.camera = createDefaultCamera({
+        distance: computeAspectAwareFitDistance(scene),
+        zoom: compact ? 1.12 : 1.0,
+        targetX: 0,
+        targetY: lens === "cosmos" ? 10 : 16,
+        targetZ: 0,
+        panX: 0,
+        panY: 0,
+      });
+    }
     dirty = true;
     wakeLoop();
   }
 
-  function renderCosmosBackdrop2D(w, h, timeSec, cam) {
+  function renderCosmosBackdrop2D(w, h, timeSec, cam, vp, basis) {
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, palette.cosmosTop);
     bgGrad.addColorStop(1, palette.cosmosBottom);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Volumetric nebula clouds
-    for (const neb of scene.nebulae || []) {
-      const cx = (neb.nx + Math.sin(cam.yaw * 0.4 + neb.nx * 5) * 0.05) * w;
-      const cy = (neb.ny + Math.cos(cam.pitch * 0.5 + neb.ny * 4) * 0.04) * h;
-      const rad = Math.max(w, h) * neb.r;
-      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
-      const [r, g, b] = neb.rgb;
-      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${neb.alpha})`);
-      grad.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, ${(neb.alpha * 0.35).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-      ctx.fillStyle = grad;
+    // 3D-projected luminous Galactic Core bulge glow
+    const coreProj = projectPoint3D({ x: 0, y: -28, z: 0 }, cam, vp, basis);
+    if (coreProj.visible) {
+      const coreR = clamp(240 * coreProj.scale, 65, Math.max(w, h) * 0.45);
+      const cGrad = ctx.createRadialGradient(coreProj.x, coreProj.y, 4, coreProj.x, coreProj.y, coreR);
+      cGrad.addColorStop(0, "rgba(255, 232, 168, 0.24)");
+      cGrad.addColorStop(0.32, "rgba(56, 189, 248, 0.12)");
+      cGrad.addColorStop(0.68, "rgba(139, 92, 246, 0.06)");
+      cGrad.addColorStop(1, "rgba(4, 7, 18, 0)");
+      ctx.fillStyle = cGrad;
       ctx.fillRect(0, 0, w, h);
     }
 
-    // Parallax spectral starfield
-    for (const st of scene.stars || []) {
-      let sx = ((st.nx - (cam.yaw * 0.08 * st.parallax)) % 1 + 1) % 1;
-      let sy = ((st.ny - (cam.pitch * 0.05 * st.parallax)) % 1 + 1) % 1;
-      const twinkle = 0.65 + 0.35 * Math.sin(timeSec * st.twinkleSpeed + st.twinklePhase);
-      const [r, g, b] = st.rgb;
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(st.alpha * twinkle).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(sx * w, sy * h, st.size, 0, Math.PI * 2);
-      ctx.fill();
+    // Genuine 3D-projected logarithmic spiral galaxy particle field (strided for crisp 60fps Canvas2D)
+    const field = scene.galaxyField;
+    if (field && field.packed && field.count > 0) {
+      const packed = field.packed;
+      const stride = field.floatsPerParticle || 11;
+      const step = Math.max(1, field.canvas2dStride || 8);
+
+      // Pass 1: subtle dark cosmic dust lanes
+      ctx.save();
+      for (let i = 0; i < field.count; i += step) {
+        const o = i * stride;
+        if (packed[o + 9] < 0.5) continue;
+        const a = packed[o] + timeSec * packed[o + 3];
+        const rad = packed[o + 1];
+        const wy = packed[o + 2] + Math.sin(timeSec * 0.55 + packed[o + 10]) * 3.0;
+        const p2 = projectPoint3D(
+          { x: Math.cos(a) * rad, y: wy, z: Math.sin(a) * rad },
+          cam,
+          vp,
+          basis
+        );
+        if (!p2.visible || p2.x < -28 || p2.x > w + 28 || p2.y < -28 || p2.y > h + 28) continue;
+        const sr = clamp(packed[o + 8] * p2.scale * 0.9, 2.5, 18);
+        ctx.fillStyle = `rgba(8, 12, 26, ${(packed[o + 7] * 0.72).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Pass 2: luminous additive spiral arms, core bulge & outer halo stars
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < field.count; i += step) {
+        const o = i * stride;
+        if (packed[o + 9] >= 0.5) continue;
+        const a = packed[o] + timeSec * packed[o + 3];
+        const rad = packed[o + 1];
+        const wy = packed[o + 2] + Math.sin(timeSec * 0.55 + packed[o + 10]) * 3.0;
+        const p2 = projectPoint3D(
+          { x: Math.cos(a) * rad, y: wy, z: Math.sin(a) * rad },
+          cam,
+          vp,
+          basis
+        );
+        if (!p2.visible || p2.x < -12 || p2.x > w + 12 || p2.y < -12 || p2.y > h + 12) continue;
+        const twinkle = 0.76 + 0.24 * Math.sin(timeSec * 1.9 + packed[o + 10]);
+        const depthFade = clamp(1.25 - p2.depth / 4200, 0.16, 1.0);
+        const alpha = packed[o + 7] * twinkle * depthFade;
+        const r = Math.round(packed[o + 4] * 255);
+        const g = Math.round(packed[o + 5] * 255);
+        const b = Math.round(packed[o + 6] * 255);
+        const sr = clamp(packed[o + 8] * p2.scale * 0.88, 0.85, 5.2);
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
   }
 
@@ -3669,10 +4123,12 @@ export function createPrism3dView({
         isLight: palette.isLight,
         isCosmos: true,
         sprites: glSprites,
+        galaxyField: scene.galaxyField,
+        basis,
       });
       ctx.clearRect(0, 0, w, h);
     } else {
-      renderCosmosBackdrop2D(w, h, timeSec, camState.camera);
+      renderCosmosBackdrop2D(w, h, timeSec, camState.camera, vp, basis);
     }
 
     // Galactic Cluster Perimeter Rings (Galaxy mode)
@@ -3923,11 +4379,27 @@ export function createPrism3dView({
         ctx.arc(p2.x, p2.y, sr, 0, Math.PI * 2);
         ctx.fill();
 
+        // Animated rotating solar corona plasma filaments
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, 0.44)`;
+        ctx.lineWidth = Math.max(1.1, sr * 0.075);
+        for (let f = 0; f < 4; f++) {
+          const fa = timeSec * (0.42 + app.effectiveHeat * 0.35) + (f * Math.PI) / 2;
+          const arcSpan = 0.55 + 0.22 * Math.sin(timeSec * 1.4 + f * 1.7);
+          const fRad = sr * (1.26 + 0.14 * Math.sin(timeSec * 1.8 + f * 2.1));
+          ctx.beginPath();
+          ctx.arc(p2.x, p2.y, fRad, fa, fa + arcSpan);
+          ctx.stroke();
+        }
+        ctx.restore();
+
         ctx.strokeStyle = app.rimHex;
         ctx.lineWidth = flyToTargetId === `island:${sun.node}` ? 2.4 : 1.2;
         ctx.beginPath();
+        const ringTilt = -0.22 + Math.sin(timeSec * 0.45) * 0.09;
         if (typeof ctx.ellipse === "function") {
-          ctx.ellipse(p2.x, p2.y, sr * 1.48, sr * 0.46, -0.22, 0, Math.PI * 2);
+          ctx.ellipse(p2.x, p2.y, sr * 1.48, sr * 0.46, ringTilt, 0, Math.PI * 2);
         } else {
           ctx.arc(p2.x, p2.y, sr * 1.15, 0, Math.PI * 2);
         }
@@ -4005,17 +4477,30 @@ export function createPrism3dView({
           ctx.lineWidth = isSelected || isHovered || isLocked || isDragged ? 2.2 : 1.1;
           ctx.stroke();
 
-          // Tilted orbital ring around running QEMU starships
+          // Precessing tilted orbital ring + traveling spark around running QEMU starships
           if (p.kind === "qemu" && p.status === "running" && !p.template) {
+            const ringRot = 0.32 + Math.sin(timeSec * 0.6 + (p.vmid || 0)) * 0.14;
+            const rx = pp.screenR * 1.55;
+            const ry = pp.screenR * 0.42;
             ctx.strokeStyle = `rgba(${gr}, ${gg}, ${gb}, 0.65)`;
             ctx.lineWidth = 1.1;
             ctx.beginPath();
             if (typeof ctx.ellipse === "function") {
-              ctx.ellipse(pp.screenX, pp.screenY, pp.screenR * 1.55, pp.screenR * 0.42, 0.32, 0, Math.PI * 2);
+              ctx.ellipse(pp.screenX, pp.screenY, rx, ry, ringRot, 0, Math.PI * 2);
             } else {
               ctx.arc(pp.screenX, pp.screenY, pp.screenR * 1.25, 0, Math.PI * 2);
             }
             ctx.stroke();
+
+            const spA = timeSec * 1.85 + (p.vmid || 0) * 0.7;
+            const lx = Math.cos(spA) * rx;
+            const ly = Math.sin(spA) * ry;
+            const spX = pp.screenX + lx * Math.cos(ringRot) - ly * Math.sin(ringRot);
+            const spY = pp.screenY + lx * Math.sin(ringRot) + ly * Math.cos(ringRot);
+            ctx.fillStyle = accent.rim;
+            ctx.beginPath();
+            ctx.arc(spX, spY, 1.8, 0, Math.PI * 2);
+            ctx.fill();
           }
         }
 
@@ -4924,6 +5409,7 @@ export function createPrism3dView({
 
     // 2-finger pinch zoom + 2-finger midpoint pan
     if (activePointers.size === 2 && pinchStartDist > 0) {
+      userAdjustedCamera = true;
       const [a, b] = Array.from(activePointers.values());
       const curDist = Math.max(10, Math.hypot(b.x - a.x, b.y - a.y));
       const mid = { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
@@ -4950,6 +5436,7 @@ export function createPrism3dView({
       panState.lastY = pt.y;
       const totalDist = Math.hypot(pt.x - panState.startX, pt.y - panState.startY);
       if (totalDist >= DRAG_THRESHOLD_PX) {
+        userAdjustedCamera = true;
         panState.moved = true;
         if (panState.button === 2) {
           lastRightDragMoved = true;
@@ -5010,6 +5497,7 @@ export function createPrism3dView({
       orbitState.lastY = pt.y;
       if (Math.hypot(dx, dy) > 1) {
         orbitState.moved = true;
+        userAdjustedCamera = true;
       }
       const dYaw = -dx * 0.008;
       const dPitch = dy * 0.006;
@@ -5153,6 +5641,7 @@ export function createPrism3dView({
     if (destroyed) return;
     ev.preventDefault();
     closeRadialMenu();
+    userAdjustedCamera = true;
     const pt = getCanvasLocalPoint(ev);
     const factor = ev.deltaY < 0 ? 1.12 : 0.89;
     camState.camera = zoomCameraAtPoint(
@@ -5374,6 +5863,7 @@ export function createPrism3dView({
         radialMenuTargetId: radialMenuTarget?.id || null,
         camera: { ...camState.camera },
         frameCount,
+        galaxyParticleCount: scene?.galaxyField?.count || 0,
         reactorSunCount: scene?.reactorSuns?.length || 0,
         moonletCount: scene?.moonlets?.length || 0,
         asteroidCount,
@@ -5480,7 +5970,7 @@ export function createPrism3dView({
   mountedInstances.add(instance);
   syncSceneFromStore({ injectImpulse: true, initialFit: true });
   resizeCanvas();
-  renderFrame(typeof performance !== "undefined" ? performance.now() : Date.now());
+  fitScene();
   wakeLoop();
 
   return instance;

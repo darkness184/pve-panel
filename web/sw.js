@@ -8,7 +8,7 @@
  *   /sw.js, auth endpoints, cross-origin requests, or non-GET requests.
  */
 
-const CACHE_NAME = "pve-panel-shell-v2";
+const CACHE_NAME = "pve-panel-shell-v3";
 const STATIC_PREFIXES = ["/css/", "/js/", "/vendor/", "/icons/"];
 
 function isCacheableStaticRequest(request) {

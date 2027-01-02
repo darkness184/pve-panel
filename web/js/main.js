@@ -85,6 +85,7 @@ import { initTasksDrawer } from "./ui/tasks-drawer.js";
 import { initResourceTree } from "./ui/tree.js";
 import { initWorkspace } from "./ui/workspace.js";
 import { openTicketElevationModal } from "./views/console.js";
+import { createLoginUiController } from "./views/login.js";
 import { openBackupNowModal } from "./views/storage.js";
 import { openCreateLxcWizard, openCreateVmWizard } from "./views/wizards.js";
 
@@ -110,6 +111,7 @@ const els = {
   passwordLabel: document.getElementById("password-label"),
   loginUsername: document.getElementById("login-username"),
   loginRealm: document.getElementById("login-realm"),
+  loginRealmHint: document.getElementById("login-realm-hint"),
   loginPassword: document.getElementById("login-password"),
   rememberGroup: document.getElementById("remember-group"),
   loginRemember: document.getElementById("login-remember"),
@@ -187,6 +189,15 @@ const loginPveumWizard = els.loginPveumMount
 if (els.loginPveumMount && loginPveumWizard) {
   els.loginPveumMount.appendChild(loginPveumWizard.element);
 }
+const loginUi = createLoginUiController({
+  usernameEl: els.loginUsername,
+  realmEl: els.loginRealm,
+  hintEl: els.loginRealmHint,
+  submitBtnEl: els.loginSubmitBtn,
+  tfaSubmitBtnEl: els.tfaSubmitBtn,
+  bannerEl: els.authBanner,
+  setBanner: setAuthBanner,
+});
 
 registerAdvisorActionHandlers({
   onBackupGuest: ({ node, vmid }) => {
@@ -265,7 +276,7 @@ function renderAuthMetaStrip(meta) {
     (meta.public_mode ? "Public / Internet Fortress" : "Local / LAN Comfort");
   const selfTel = formatSelfTelemetrySummary(meta);
   els.authMetaStrip.append(
-    badge(`v${meta.panel?.version || "0.2.0"}`),
+    badge(`v${meta.panel?.version || "0.2.1"}`),
     badge(profileLabel, meta.public_mode ? "warn" : "ok"),
     badge(selfTel.runtimeMode, selfTel.runtimeVariant),
     meta.tls_enabled
@@ -322,7 +333,7 @@ function renderTopbar(state) {
   const summary = getClusterSummary();
   const failover = state.snapshot.failover || meta?.failover;
 
-  const verText = `v${meta?.panel?.version || "0.2.0"}`;
+  const verText = `v${meta?.panel?.version || "0.2.1"}`;
   if (els.panelVersion && prevTopbar.version !== verText) {
     els.panelVersion.textContent = verText;
     prevTopbar.version = verText;
@@ -518,6 +529,7 @@ async function loadRealms() {
     }
     els.loginRealm.appendChild(opt);
   }
+  loginUi.syncRealmHint();
 }
 
 async function refreshMeta() {
@@ -534,6 +546,7 @@ async function refreshAuthStatus() {
   setAuth(status);
 
   if (status.authenticated) {
+    loginUi.stopCooldown();
     loginPveumWizard?.setCollapsed(true);
     els.authOverlay.hidden = true;
     els.appShell.hidden = false;
@@ -542,6 +555,7 @@ async function refreshAuthStatus() {
     bootstrapFleetOnAuth();
     applyHashRoute();
   } else {
+    loginUi.stopCooldown();
     disconnectSse();
     stopAdvisorController();
     resetPwaNotifySession();
@@ -634,10 +648,15 @@ els.loginForm.addEventListener("submit", async (ev) => {
     await refreshAuthStatus();
   } catch (err) {
     const banner = formatLoginErrorBanner(err);
-    setAuthBanner(banner.text, true, {
-      rateLimited: banner.isRateLimited,
-      retryAfterSecs: banner.retryAfterSecs,
-    });
+    if (banner.isRateLimited && banner.retryAfterSecs > 0) {
+      loginUi.startCooldown(banner.retryAfterSecs);
+    } else {
+      loginUi.stopCooldown();
+      setAuthBanner(banner.text, true, {
+        rateLimited: banner.isRateLimited,
+        retryAfterSecs: banner.retryAfterSecs,
+      });
+    }
   } finally {
     els.loginPassword.value = "";
   }
@@ -651,14 +670,20 @@ els.tfaForm.addEventListener("submit", async (ev) => {
       code: els.tfaCode.value.trim(),
     });
     pendingChallengeId = null;
+    loginUi.stopCooldown();
     await refreshMeta();
     await refreshAuthStatus();
   } catch (err) {
     const banner = formatLoginErrorBanner(err);
-    setAuthBanner(banner.text, true, {
-      rateLimited: banner.isRateLimited,
-      retryAfterSecs: banner.retryAfterSecs,
-    });
+    if (banner.isRateLimited && banner.retryAfterSecs > 0) {
+      loginUi.startCooldown(banner.retryAfterSecs);
+    } else {
+      loginUi.stopCooldown();
+      setAuthBanner(banner.text, true, {
+        rateLimited: banner.isRateLimited,
+        retryAfterSecs: banner.retryAfterSecs,
+      });
+    }
   } finally {
     els.tfaCode.value = "";
   }
@@ -855,6 +880,7 @@ function applyLocaleChrome() {
   if (els.tfaSubmitBtn) els.tfaSubmitBtn.textContent = t("auth.verify2fa");
   if (els.tfaCancelBtn) els.tfaCancelBtn.textContent = t("auth.back");
   loginPveumWizard?.refreshLocale();
+  loginUi.refreshLocale();
   syncLoginRememberFromMeta(getState().meta);
 
   const cmdLbl = els.ctrlkTrigger?.querySelector(".cmd-trigger-label");
@@ -915,6 +941,7 @@ if (typeof window !== "undefined") {
     consoleDock: getConsoleDockDiagnostics(),
     prism3d: getPrism3dDiagnostics(),
     fleet: getFleetUiDiagnostics(),
+    login: loginUi.getDiagnostics(),
     prefs: getPrefsDiagnostics(),
     pwa: window.__pwaNotifyState || null,
   });
