@@ -3737,6 +3737,45 @@ function sleep(ms) {
   assert.equal(cveMeta.advisoryUrl, null);
   assert.equal(cveMeta.advisoryNotesSummary, "Critical patch required");
   assert.equal(cveMeta.selfUpdateSupported, true);
+
+  // 23d. U21-3 flat /api/system/update payload fields parse correctly
+  const flatStatus = prefsMod.formatUpdateStatusSummary({
+    current_version: "0.2.1",
+    latest_version: "9.9.9",
+    update_available: true,
+    security_required: true,
+    security_min_version: "9.9.9",
+    cve_ids: ["CVE-2026-99999"],
+    checked_at: "2026-01-02T03:04:05Z",
+    release_url: "https://github.com/darkness184/pve-panel/releases/tag/v9.9.9",
+    runtime_mode: "Host Service",
+    self_update_writable: true,
+    upgrade_command: "pve-panel self-update --yes && systemctl restart pve-panel",
+  });
+  assert.equal(flatStatus.currentVersion, "0.2.1");
+  assert.equal(flatStatus.latestVersion, "9.9.9");
+  assert.equal(flatStatus.updateAvailable, true);
+  assert.equal(flatStatus.securityAdvisoryRequired, true);
+  assert.equal(flatStatus.lastCheckedAt, "2026-01-02T03:04:05Z");
+  assert.equal(
+    flatStatus.releaseUrl,
+    "https://github.com/darkness184/pve-panel/releases/tag/v9.9.9"
+  );
+  assert.equal(flatStatus.runtimeMode, "Host Service");
+  assert.equal(flatStatus.selfUpdateSupported, true);
+  assert.equal(flatStatus.selfUpdateWritable, true);
+  assert.equal(flatStatus.statusKey, "security");
+
+  // 23e. U21-3 per-version update toast snooze helpers
+  prefsMod.clearUpdateSnooze();
+  assert.equal(prefsMod.isUpdateVersionSnoozed("9.9.9"), false);
+  assert.equal(prefsMod.snoozeUpdateVersion("v9.9.9"), true);
+  assert.equal(prefsMod.getSnoozedUpdateVersion(), "9.9.9");
+  assert.equal(prefsMod.isUpdateVersionSnoozed("9.9.9"), true);
+  assert.equal(prefsMod.isUpdateVersionSnoozed("v9.9.9"), true);
+  assert.equal(prefsMod.isUpdateVersionSnoozed("9.9.10"), false);
+  assert.equal(prefsMod.clearUpdateSnooze(), true);
+  assert.equal(prefsMod.isUpdateVersionSnoozed("9.9.9"), false);
 }
 
 // ============================================================================

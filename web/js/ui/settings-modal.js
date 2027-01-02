@@ -47,6 +47,7 @@ import {
 } from "../lib/store.js";
 import { openModal, showToast } from "./modal.js";
 import { createMcpTokensSection } from "./mcp-tokens.js";
+import { openUpdateModal } from "./update-center.js";
 
 let activeSettingsModal = null;
 
@@ -602,7 +603,10 @@ export function openSettingsModal() {
             renderMaintenanceSection(freshMeta);
             showToast(t("settings.updateCheckedToast"), "ok");
           } catch (err) {
-            showToast(`Update check failed: ${err.message}`, "err");
+            showToast(
+              err?.status === 429 ? t("update.rateLimited") : `${t("update.checkFailed")}: ${err.message}`,
+              "err"
+            );
           } finally {
             checkingUpdates = false;
             checkUpdatesBtn.disabled = false;
@@ -661,8 +665,15 @@ export function openSettingsModal() {
           : upd.selfUpdateSupported
             ? "Enabled (CLI atomic self-update)"
             : "Disabled by config";
+        const versionDisplay = upd.updateAvailable
+          ? `Version v${upd.currentVersion} → v${upd.latestVersion || upd.securityMinVersion} (${upd.statusText})`
+          : `Version v${upd.currentVersion} (${upd.statusText})`;
         const rows = [
-          ["Current Version", `v${upd.currentVersion}`, { settingsCurrentVersion: upd.currentVersion }],
+          [
+            "Current Version",
+            versionDisplay,
+            { settingsCurrentVersion: upd.currentVersion, settingsVersionLabel: upd.statusKey },
+          ],
           ["Config Schema", p.configSchemaText, { settingsSchemaVersion: p.configSchemaText }],
           ["Update Channel", upd.channel, { settingsUpdateChannel: upd.channel }],
           [
@@ -670,7 +681,11 @@ export function openSettingsModal() {
             upd.latestVersion ? `v${upd.latestVersion}` : "—",
             { settingsLatestVersion: upd.latestVersion || "" },
           ],
-          ["Last Checked", upd.lastCheckedAt || "Never", null],
+          [
+            "Last Checked",
+            upd.lastCheckedAt || "Never",
+            { settingsLastChecked: upd.lastCheckedAt || "" },
+          ],
           ["Self-Update", selfUpdateMode, { settingsSelfUpdateMode: selfUpdateMode }],
         ];
         if (upd.lastError) {
@@ -742,6 +757,13 @@ export function openSettingsModal() {
         el(
           "div",
           { className: "actions-row settings-maintenance-actions" },
+          el("button", {
+            type: "button",
+            className: "btn btn-sm btn-secondary",
+            dataset: { settingsOpenUpdate: "1" },
+            text: t("update.openSoftwareUpdate"),
+            onClick: () => openUpdateModal(),
+          }),
           checkUpdatesBtn,
           copyDiagnosticsBtn,
           diagnosticsStatusBadge

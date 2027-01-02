@@ -10043,6 +10043,87 @@ async fn qa_23_stage_m3_lifecycle_migrations_updater_cve_banner_and_doctor() {
     assert_eq!(check_data["security_min_version"], "9.9.9");
     assert_eq!(check_data["cve_ids"], serde_json::json!(["CVE-2026-99999"]));
     assert_eq!(check_data["manifest_verified"], true);
+    assert_eq!(check_json["latest_version"], "9.9.9");
+    assert_eq!(check_json["update_available"], true);
+    assert_eq!(check_json["security_required"], true);
+    assert_eq!(check_json["checked_at"], check_data["last_checked_at"]);
+    assert!(
+        check_json["release_url"]
+            .as_str()
+            .unwrap_or("")
+            .ends_with("/releases/tag/v9.9.9")
+    );
+    assert!(check_json["self_update_writable"].is_boolean());
+    assert!(check_json["runtime_mode"].is_string());
+    assert!(
+        check_json["upgrade_command"]
+            .as_str()
+            .unwrap_or("")
+            .contains("self-update")
+    );
+
+    // 2c-i. U21-3 GET /api/system/update exposes top-level + nested data fields
+    let status_resp = http
+        .get(format!("{base_url}/api/system/update"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(status_resp.status(), 200);
+    assert_eq!(
+        status_resp
+            .headers()
+            .get(reqwest::header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-store")
+    );
+    let status_json: serde_json::Value = status_resp.json().await.unwrap();
+    assert_eq!(status_json["current_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(status_json["latest_version"], "9.9.9");
+    assert_eq!(status_json["security_required"], true);
+    assert_eq!(status_json["data"]["latest_version"], "9.9.9");
+    assert_eq!(status_json["data"]["security_required"], true);
+    assert!(
+        status_json["release_url"]
+            .as_str()
+            .unwrap_or("")
+            .contains("/releases")
+    );
+
+    // 2c-ii. U21-3 manual check is rate-limited to once per 30 seconds
+    let limited = http
+        .post(format!("{base_url}/api/system/update/check"))
+        .header(reqwest::header::COOKIE, &cookie)
+        .header(CSRF_HEADER_NAME, &csrf)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(limited.status(), 429);
+    assert!(
+        limited
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .is_some()
+    );
+
+    // 2c-iii. U21-3 apply requires CSRF and admin session
+    assert_eq!(
+        http.post(format!("{base_url}/api/system/update/apply"))
+            .header(reqwest::header::COOKIE, &cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    assert_eq!(
+        http.post(format!("{base_url}/api/system/update/apply"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
 
     // 2d. /api/meta reflects schema v2 + security_advisory_required + CVE fields
     let meta_json: serde_json::Value = http

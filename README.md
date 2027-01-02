@@ -46,7 +46,7 @@ Pre-built static binaries (`linux-amd64`, `linux-arm64`, `windows-amd64`) and `S
 pve-panel self-update --yes
 ```
 
-Downloads the latest release, verifies `SHA256SUMS`, runs `--self-test`, and swaps atomically with `.prev` rollback.
+Downloads the latest release, verifies `SHA256SUMS`, runs `--self-test`, and swaps atomically with `.prev` rollback. The web UI also surfaces updates via the Top Bar `⬆ vX.Y.Z` pill, one-time toast, Settings status, and Software Update Modal with 1-click Update & Restart.
 
 ## Deployment Modes at a Glance
 

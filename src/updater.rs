@@ -35,6 +35,8 @@ use url::Url;
 pub const UPDATE_CACHE_FILENAME: &str = "update_check_cache.json";
 pub const UPDATE_CACHE_SCHEMA_VERSION: u32 = 1;
 pub const UPDATE_CACHE_TTL_SECS: u64 = 21_600; // 6 hours
+pub const MANUAL_UPDATE_CHECK_MIN_INTERVAL_SECS: u64 = 30;
+pub const WEB_UPGRADE_COMMAND: &str = "pve-panel self-update --yes && systemctl restart pve-panel";
 pub const MAX_UPDATE_BINARY_BYTES: u64 = 128 * 1024 * 1024; // 128 MiB
 pub const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 pub const MAX_ATOM_BYTES: usize = 1024 * 1024;
@@ -468,6 +470,8 @@ pub struct UpdateManager {
     disabled_reason: Option<String>,
     cache_path: PathBuf,
     state: Mutex<CachedUpdateState>,
+    manual_check_last: Mutex<Option<Instant>>,
+    apply_lock: tokio::sync::Mutex<()>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -506,6 +510,8 @@ impl UpdateManager {
                 report: initial,
                 checked_at_epoch: None,
             }),
+            manual_check_last: Mutex::new(None),
+            apply_lock: tokio::sync::Mutex::new(()),
             clock,
         });
         mgr.load_cache_best_effort();
@@ -522,6 +528,38 @@ impl UpdateManager {
 
     pub fn self_update_supported(&self) -> bool {
         self.config.self_update_enabled && !self.in_container
+    }
+
+    /// Probes whether the running executable's directory is writable by this process.
+    pub fn self_update_writable(&self) -> bool {
+        if !self.self_update_supported() {
+            return false;
+        }
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let Some(dir) = exe.parent() else {
+            return false;
+        };
+        let mut nonce = [0u8; 6];
+        let _ = SystemRandom::new().fill(&mut nonce);
+        let probe = dir.join(format!(
+            ".pve-panel.write-probe.{}.{}",
+            std::process::id(),
+            hex::encode(nonce)
+        ));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&probe)
+        {
+            Ok(file) => {
+                drop(file);
+                let _ = std::fs::remove_file(&probe);
+                true
+            }
+            Err(_) => false,
+        }
     }
 
     pub fn cache_path(&self) -> &Path {
@@ -773,6 +811,64 @@ impl UpdateManager {
             }
         }
         self.status_snapshot()
+    }
+
+    /// Manual web-triggered force check limited to once every 30 seconds.
+    pub async fn check_now_manual(&self) -> Result<UpdateStatusReport, AppError> {
+        {
+            let mut last = self.manual_check_last.lock().map_err(|_| {
+                AppError::Internal("manual update check rate-limit lock poisoned".to_string())
+            })?;
+            if let Some(prev) = *last {
+                let elapsed = prev.elapsed().as_secs();
+                if elapsed < MANUAL_UPDATE_CHECK_MIN_INTERVAL_SECS {
+                    return Err(AppError::RateLimited {
+                        message: format!(
+                            "update check is limited to once every {MANUAL_UPDATE_CHECK_MIN_INTERVAL_SECS}s"
+                        ),
+                        retry_after_secs: MANUAL_UPDATE_CHECK_MIN_INTERVAL_SECS - elapsed,
+                    });
+                }
+            }
+            *last = Some(Instant::now());
+        }
+        Ok(self.check_now(true).await)
+    }
+
+    /// Verified atomic web self-update for the running executable (serialized).
+    pub async fn apply_web_self_update(&self) -> Result<SelfUpdateOutcome, AppError> {
+        let _guard = self.apply_lock.lock().await;
+        if !self.self_update_supported() {
+            return Err(AppError::Forbidden(if self.in_container {
+                "in-place self-update is disabled inside container environments; pull the new container image instead"
+                    .to_string()
+            } else {
+                "in-place self-update is disabled by configuration (--no-self-update)".to_string()
+            }));
+        }
+        if !self.self_update_writable() {
+            return Err(AppError::Forbidden(
+                "self-update binary directory is not writable by the panel process".to_string(),
+            ));
+        }
+        let live_bin = std::env::current_exe().map_err(|e| {
+            AppError::Internal(format!("failed to determine current executable: {e}"))
+        })?;
+        let asset_name = platform_release_asset_name(std::env::consts::OS, std::env::consts::ARCH)?;
+        let args = SelfUpdateArgs {
+            yes: true,
+            ..Default::default()
+        };
+        execute_self_update_against_binary(
+            &self.config,
+            &args,
+            &live_bin,
+            asset_name,
+            self.in_container,
+            env!("CARGO_PKG_VERSION"),
+            run_binary_self_test_process,
+        )
+        .await
     }
 
     /// Spawns a non-blocking background 6-hour update checker loop when auto-check is enabled.
@@ -1572,6 +1668,44 @@ pub async fn run_cli_self_update(
         );
     }
     Ok(())
+}
+
+/// Schedules a clean re-exec of the updated binary after the HTTP response can flush.
+pub fn schedule_process_restart() {
+    let Ok(live_bin) = std::env::current_exe() else {
+        tracing::error!("unable to determine current executable for update restart");
+        return;
+    };
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let err = Command::new(&live_bin)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .exec();
+            tracing::error!(error = %err, path = %live_bin.display(), "failed to re-exec updated binary");
+        }
+        #[cfg(not(unix))]
+        {
+            match Command::new(&live_bin)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+            {
+                Ok(_) => std::process::exit(0),
+                Err(err) => {
+                    tracing::error!(error = %err, path = %live_bin.display(), "failed to spawn restarted binary");
+                }
+            }
+        }
+    });
 }
 
 /// Testable core for verified atomic `self-update` against a specific `live_bin` and `asset_name`.

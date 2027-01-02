@@ -364,8 +364,8 @@ fn add_system_and_auth_paths(paths: &mut Map<String, Value>) {
         "/api/system/update",
         "getSystemUpdateStatus",
         "System",
-        "Get cached 6-hour update checker & security advisory status",
-        "Returns current version, latest release tag, optional verified CVE advisory fields, and in-place self-update availability.",
+        "Get cached 6-hour update checker, web update-center fields & security advisory status",
+        "Returns top-level and nested `data` fields: current_version, latest_version, update_available, security_required, release_url, checked_at, self_update_writable, runtime_mode, upgrade_command, plus verified CVE advisory metadata.",
     );
     add_mut(
         paths,
@@ -373,8 +373,19 @@ fn add_system_and_auth_paths(paths: &mut Map<String, Value>) {
         "post",
         "checkSystemUpdates",
         "System",
-        "Trigger immediate rate-limit-free update check",
-        "Forces a fresh check against the configured release redirect/manifest endpoint without polling api.github.com.",
+        "Trigger immediate update check (30-second rate limit)",
+        "Forces a fresh check against the configured release redirect/manifest endpoint without polling api.github.com. Limited to once per 30 seconds (HTTP 429 with Retry-After).",
+        None,
+        data_ref(),
+    );
+    add_mut(
+        paths,
+        "/api/system/update/apply",
+        "post",
+        "applySystemUpdate",
+        "System",
+        "Admin-only 1-click verified atomic self-update and restart",
+        "Requires an admin panel session and X-Panel-CSRF. Refuses containers, --no-self-update, or non-writable binary directories. Verifies SHA256SUMS and atomic .prev swap with self-test rollback before clean re-exec.",
         None,
         data_ref(),
     );
@@ -4270,6 +4281,7 @@ mod tests {
             ("/api/system/diagnostics", vec!["get"]),
             ("/api/system/update", vec!["get"]),
             ("/api/system/update/check", vec!["post"]),
+            ("/api/system/update/apply", vec!["post"]),
             ("/api/clusters", vec!["get", "post"]),
             ("/api/cluster/snapshot", vec!["get"]),
             ("/api/cluster/backup/audit", vec!["get"]),

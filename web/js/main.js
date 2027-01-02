@@ -84,6 +84,11 @@ import {
 import { initTasksDrawer } from "./ui/tasks-drawer.js";
 import { initResourceTree } from "./ui/tree.js";
 import { initWorkspace } from "./ui/workspace.js";
+import {
+  initUpdateCenter,
+  openUpdateModal,
+  refreshUpdateStatus,
+} from "./ui/update-center.js";
 import { openTicketElevationModal } from "./views/console.js";
 import { createLoginUiController } from "./views/login.js";
 import { openBackupNowModal } from "./views/storage.js";
@@ -142,6 +147,7 @@ const els = {
   settingsBtn: document.getElementById("settings-btn"),
   settingsMenuBtn: document.getElementById("settings-menu-btn"),
   updateMenuBtn: document.getElementById("update-menu-btn"),
+  updatePill: document.getElementById("update-pill"),
   notifyMenuBtn: document.getElementById("notify-menu-btn"),
   densityToggle: document.getElementById("density-toggle"),
   densityMenuBtn: document.getElementById("density-menu-btn"),
@@ -178,6 +184,7 @@ const workspaceUi = initWorkspace(els.workspace, {
   onOpenSettings: () => openSettingsModal(),
 });
 const tasksDrawerUi = initTasksDrawer(els.tasksDrawer, els.drawerResizer);
+const updateCenterUi = initUpdateCenter({ pillBtn: els.updatePill });
 const loginPveumWizard = els.loginPveumMount
   ? createPveumWizard({
       mountId: "login",
@@ -553,6 +560,7 @@ async function refreshAuthStatus() {
     connectSse();
     initAdvisorController();
     bootstrapFleetOnAuth();
+    refreshUpdateStatus().catch(() => {});
     applyHashRoute();
   } else {
     loginUi.stopCooldown();
@@ -711,7 +719,7 @@ els.settingsMenuBtn?.addEventListener("click", () => {
 els.updateMenuBtn?.addEventListener("click", () => {
   els.userMenuDropdown.hidden = true;
   els.userMenuBtn.setAttribute("aria-expanded", "false");
-  openSettingsModal();
+  openUpdateModal();
 });
 els.multiconsoleBtn?.addEventListener("click", () => {
   openMultiConsoleWorkspace();
@@ -941,6 +949,7 @@ if (typeof window !== "undefined") {
     consoleDock: getConsoleDockDiagnostics(),
     prism3d: getPrism3dDiagnostics(),
     fleet: getFleetUiDiagnostics(),
+    updateCenter: updateCenterUi.getDiagnostics(),
     login: loginUi.getDiagnostics(),
     prefs: getPrefsDiagnostics(),
     pwa: window.__pwaNotifyState || null,

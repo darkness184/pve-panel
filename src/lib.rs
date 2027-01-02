@@ -372,26 +372,126 @@ async fn handle_meta(
     }))
 }
 
-async fn handle_system_update_status(
-    State(state): State<AppState>,
-    _session: RequirePanelSession,
-) -> Response {
-    let report = state.mcp.updater.status_snapshot();
-    let mut resp = Json(serde_json::json!({ "data": report })).into_response();
+fn web_update_payload(state: &AppState, report: &UpdateStatusReport) -> serde_json::Value {
+    let mut flat = serde_json::to_value(report).unwrap_or_else(|_| serde_json::json!({}));
+    let telemetry = collect_self_telemetry();
+    let release_url = match report.latest_tag.as_deref() {
+        Some(tag) => format!(
+            "https://github.com/{}/releases/tag/{tag}",
+            state.config.update_repo
+        ),
+        None => format!("https://github.com/{}/releases", state.config.update_repo),
+    };
+    if let Some(obj) = flat.as_object_mut() {
+        obj.insert(
+            "security_required".to_string(),
+            serde_json::Value::Bool(report.security_advisory_required),
+        );
+        obj.insert(
+            "checked_at".to_string(),
+            report
+                .last_checked_at
+                .clone()
+                .map(serde_json::Value::String)
+                .unwrap_or(serde_json::Value::Null),
+        );
+        obj.insert(
+            "release_url".to_string(),
+            serde_json::Value::String(release_url.clone()),
+        );
+        obj.insert(
+            "self_update_writable".to_string(),
+            serde_json::Value::Bool(state.mcp.updater.self_update_writable()),
+        );
+        obj.insert(
+            "runtime_mode".to_string(),
+            serde_json::Value::String(telemetry.runtime_mode),
+        );
+        obj.insert(
+            "upgrade_command".to_string(),
+            serde_json::Value::String(crate::updater::WEB_UPGRADE_COMMAND.to_string()),
+        );
+    }
+    let mut top = flat.as_object().cloned().unwrap_or_default();
+    top.insert("data".to_string(), flat);
+    serde_json::Value::Object(top)
+}
+
+fn update_json_response(payload: serde_json::Value) -> Response {
+    let mut resp = Json(payload).into_response();
     resp.headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     resp
 }
 
-async fn handle_system_update_check(
+fn panel_session_is_admin(state: &AppState, session: &crate::auth::session::PanelSession) -> bool {
+    match &state.auth.mode {
+        crate::auth::AuthMode::Appliance { .. } => true,
+        crate::auth::AuthMode::PassThrough => {
+            let username = session.username.trim();
+            let (user, realm) = username.split_once('@').unwrap_or((username, ""));
+            user.eq_ignore_ascii_case("root")
+                && (realm.eq_ignore_ascii_case("pam") || realm.eq_ignore_ascii_case("pve"))
+        }
+    }
+}
+
+async fn handle_system_update_status(
     State(state): State<AppState>,
     _session: RequirePanelSession,
 ) -> Response {
-    let report = state.mcp.updater.check_now(true).await;
-    let mut resp = Json(serde_json::json!({ "data": report })).into_response();
-    resp.headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    resp
+    let report = state.mcp.updater.status_snapshot();
+    update_json_response(web_update_payload(&state, &report))
+}
+
+async fn handle_system_update_check(
+    State(state): State<AppState>,
+    _session: RequirePanelSession,
+) -> Result<Response, crate::error::AppError> {
+    let report = state.mcp.updater.check_now_manual().await?;
+    Ok(update_json_response(web_update_payload(&state, &report)))
+}
+
+async fn handle_system_update_apply(
+    State(state): State<AppState>,
+    session: RequirePanelSession,
+) -> Result<Response, crate::error::AppError> {
+    if !panel_session_is_admin(&state, &session.session) {
+        return Err(crate::error::AppError::Forbidden(
+            "admin privileges are required to apply panel updates".to_string(),
+        ));
+    }
+    if !state.mcp.updater.self_update_supported() {
+        let message = if state.mcp.updater.in_container() {
+            "in-place self-update is disabled inside container environments; pull the new container image instead"
+        } else {
+            "in-place self-update is disabled by configuration (--no-self-update)"
+        };
+        return Err(crate::error::AppError::Forbidden(message.to_string()));
+    }
+    if !state.mcp.updater.self_update_writable() {
+        return Err(crate::error::AppError::Forbidden(
+            "self-update binary directory is not writable by the panel process".to_string(),
+        ));
+    }
+    let outcome = state.mcp.updater.apply_web_self_update().await?;
+    if outcome.applied {
+        crate::updater::schedule_process_restart();
+    }
+    let data = serde_json::json!({
+        "applied": outcome.applied,
+        "update_available": outcome.update_available,
+        "current_version": outcome.current_version,
+        "target_version": outcome.target_version,
+        "target_tag": outcome.target_tag,
+        "asset_name": outcome.asset_name,
+        "restarting": outcome.applied,
+        "restart_required": outcome.applied,
+        "prev_binary_path": outcome.prev_binary_path.as_ref().map(|p| p.display().to_string()),
+    });
+    let mut top = data.as_object().cloned().unwrap_or_default();
+    top.insert("data".to_string(), data);
+    Ok(update_json_response(serde_json::Value::Object(top)))
 }
 
 async fn handle_system_diagnostics(
@@ -535,6 +635,7 @@ fn build_app_router_with_extra(state: AppState, extra: Router<AppState>) -> Rout
         .route("/api/openapi.json", get(crate::openapi::handle_openapi))
         .route("/api/system/update", get(handle_system_update_status))
         .route("/api/system/update/check", post(handle_system_update_check))
+        .route("/api/system/update/apply", post(handle_system_update_apply))
         .route("/api/system/diagnostics", get(handle_system_diagnostics))
         .merge(extra)
         .merge(fleet_routes)

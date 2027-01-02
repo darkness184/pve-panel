@@ -6032,8 +6032,20 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         schema: document.querySelector('#modal-root [data-settings-config-schema]')?.dataset?.settingsConfigSchema || "",
         bannerHidden: Boolean(document.querySelector('#workspace-main [data-security-advisory-banner="1"]')?.hidden),
         bannerHeight: document.querySelector('#workspace-main [data-security-advisory-banner="1"]')?.getBoundingClientRect?.().height ?? -1,
+        pillHidden: Boolean(document.getElementById("update-pill")?.hidden),
+        versionLabel: document.querySelector('#modal-root [data-settings-current-version]')?.textContent || "",
+        hasOpenUpdate: Boolean(document.querySelector('#modal-root [data-settings-open-update="1"]')),
+        hasCheckUpdate: Boolean(document.querySelector('#modal-root [data-settings-check-update="1"]')),
       })`);
-      if (m3SchemaCheck.schema !== "v2" || !m3SchemaCheck.bannerHidden || m3SchemaCheck.bannerHeight !== 0) {
+      if (
+        m3SchemaCheck.schema !== "v2" ||
+        !m3SchemaCheck.bannerHidden ||
+        m3SchemaCheck.bannerHeight !== 0 ||
+        !m3SchemaCheck.pillHidden ||
+        !m3SchemaCheck.versionLabel.startsWith("Version v") ||
+        !m3SchemaCheck.hasOpenUpdate ||
+        !m3SchemaCheck.hasCheckUpdate
+      ) {
         throw new Error(`M3 default schema/banner check failed: ${JSON.stringify(m3SchemaCheck)}`);
       }
       await cdp.clickSelector('#modal-root [data-settings-copy-diagnostics="1"]', "M3 click Copy Redacted Diagnostics");
@@ -6740,14 +6752,117 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
         );
         await cdp.closeAllModals();
         await assertNoXss("m3-security-advisory-banner");
+
+        // U21-3: update pill, one-time toast, per-version snooze, and Software Update Modal
+        await cdp.waitFor(
+          `!document.getElementById("update-pill")?.hidden &&
+           (document.getElementById("update-pill")?.textContent || "").includes("9.9.9") &&
+           document.getElementById("update-pill")?.dataset?.updateSecurity === "1"`,
+          "U21-3 update pill ⬆ v9.9.9 visible with security styling",
+          8000
+        );
+        await cdp.waitFor(
+          `Boolean(document.querySelector('[data-update-toast="9.9.9"]'))`,
+          "U21-3 one-time update toast rendered",
+          8000
+        );
+        const u213ToastInfo = await cdp.evalJs(`(() => {
+          const toast = document.querySelector('[data-update-toast="9.9.9"]');
+          return {
+            security: toast?.dataset?.updateSecurity === "1",
+            hasView: Boolean(toast?.querySelector('[data-update-toast-open="1"]')),
+            hasDismiss: Boolean(toast?.querySelector('[data-update-toast-dismiss="1"]')),
+            hasSkip: Boolean(toast?.querySelector('[data-update-toast-skip="1"]')),
+          };
+        })()`);
+        if (
+          !u213ToastInfo.security ||
+          !u213ToastInfo.hasView ||
+          !u213ToastInfo.hasDismiss ||
+          !u213ToastInfo.hasSkip
+        ) {
+          throw new Error(`U21-3 toast mismatch: ${JSON.stringify(u213ToastInfo)}`);
+        }
+        await cdp.clickSelector('[data-update-toast-skip="1"]', "U21-3 click Skip v9.9.9");
+        await cdp.waitFor(
+          `!document.querySelector('[data-update-toast="9.9.9"]') &&
+           localStorage.getItem("pve_panel_snoozed_update_version") === "9.9.9"`,
+          "U21-3 snooze persisted v9.9.9 and removed toast",
+          4000
+        );
+        await cdp.send("Page.reload", { ignoreCache: true });
+        await cdp.waitFor(
+          `!document.getElementById("update-pill")?.hidden &&
+           (document.getElementById("update-pill")?.textContent || "").includes("9.9.9") &&
+           !document.querySelector('[data-update-toast="9.9.9"]')`,
+          "U21-3 snoozed version suppresses toast after reload while pill remains",
+          10000
+        );
+        await cdp.evalJs(`localStorage.removeItem("pve_panel_snoozed_update_version")`);
+        await cdp.send("Page.reload", { ignoreCache: true });
+        await cdp.waitFor(
+          `Boolean(document.querySelector('[data-update-toast="9.9.9"]'))`,
+          "U21-3 toast returns after clearing snooze",
+          10000
+        );
+        await cdp.clickSelector('[data-update-toast-dismiss="1"]', "U21-3 Dismiss toast");
+        await cdp.waitFor(
+          `!document.querySelector('[data-update-toast="9.9.9"]') && !document.getElementById("update-pill")?.hidden`,
+          "U21-3 Dismiss removed toast and kept pill",
+          4000
+        );
+        await cdp.clickSelector("#update-pill", "U21-3 open Software Update Modal from pill");
+        await cdp.waitFor(
+          `Boolean(document.querySelector('#modal-root [data-update-modal="1"]'))`,
+          "U21-3 Software Update Modal rendered",
+          4000
+        );
+        const u213Modal = await cdp.evalJs(`(() => {
+          const body = document.querySelector('#modal-root [data-update-modal="1"]');
+          const text = body?.textContent || "";
+          return {
+            current: body?.dataset?.updateCurrentVersion || "",
+            latest: body?.dataset?.updateLatestVersion || "",
+            available: body?.dataset?.updateUpdateAvailable === "1",
+            security: body?.dataset?.updateSecurityRequired === "1",
+            versions: Boolean(body?.querySelector('[data-update-versions="1"]')),
+            securityNotice: Boolean(body?.querySelector(".update-security-notice")),
+            releaseHref: body?.querySelector('[data-update-release-link="1"]')?.getAttribute("href") || "",
+            applyBtn: Boolean(body?.querySelector('[data-update-apply-btn="1"]')),
+            command: body?.querySelector('[data-update-command-value="1"]')?.textContent || "",
+            copyBtn: Boolean(body?.querySelector('[data-update-copy-command="1"]')),
+            mentionsLatest: text.includes("9.9.9"),
+          };
+        })()`);
+        if (
+          !u213Modal.current ||
+          u213Modal.latest !== "9.9.9" ||
+          !u213Modal.available ||
+          !u213Modal.security ||
+          !u213Modal.versions ||
+          !u213Modal.securityNotice ||
+          !u213Modal.releaseHref.endsWith("/releases/tag/v9.9.9") ||
+          !u213Modal.applyBtn ||
+          !u213Modal.command.includes("self-update") ||
+          !u213Modal.copyBtn ||
+          !u213Modal.mentionsLatest
+        ) {
+          throw new Error(`U21-3 modal mismatch: ${JSON.stringify(u213Modal)}`);
+        }
+        await cdp.closeAllModals();
+        await assertNoXss("u21-3-update-center");
+        executedActions.push("u21-3-update-pill-toast-snooze-and-modal");
+
         const m3GeomDesktop = await cdp.evalJs(`(() => {
           const topbar = document.getElementById("topbar");
           const banner = document.querySelector('#workspace-main [data-security-advisory-banner="1"]');
           const settingsBtn = document.getElementById("settings-btn");
+          const pill = document.getElementById("update-pill");
           return {
             topbarH: topbar?.getBoundingClientRect().height || 0,
             bannerVisible: Boolean(banner && !banner.hidden && banner.getBoundingClientRect().height > 20),
             hasDot: Boolean(settingsBtn?.classList.contains("has-update") && settingsBtn?.classList.contains("has-security-update")),
+            pillVisible: Boolean(pill && !pill.hidden && pill.getBoundingClientRect().height > 0),
             overflow: document.documentElement.scrollWidth - window.innerWidth,
           };
         })()`);
@@ -6755,6 +6870,7 @@ async function runSingleLocaleSuite(opts, targetLocale = "en") {
           m3GeomDesktop.topbarH > 52 ||
           !m3GeomDesktop.bannerVisible ||
           !m3GeomDesktop.hasDot ||
+          !m3GeomDesktop.pillVisible ||
           m3GeomDesktop.overflow > 1
         ) {
           throw new Error(`M3 CVE banner desktop geometry failed: ${JSON.stringify(m3GeomDesktop)}`);

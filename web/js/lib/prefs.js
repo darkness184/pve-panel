@@ -682,7 +682,9 @@ export function formatUpdateStatusSummary(metaOrUpdate = null) {
       : null;
 
   const securityAdvisoryRequired = Boolean(
-    meta?.security_advisory_required || st.security_advisory_required
+    meta?.security_advisory_required ||
+      st.security_advisory_required ||
+      st.security_required
   );
   const updateAvailable = Boolean(st.update_available || securityAdvisoryRequired);
   const securityMinVersion =
@@ -706,15 +708,32 @@ export function formatUpdateStatusSummary(metaOrUpdate = null) {
     "";
   const advisoryNotesSummary = rawNotes.replace(/[\x00-\x1f\x7f]/g, "").trim() || null;
 
-  const lastCheckedAt =
-    typeof st.last_checked_at === "string" && st.last_checked_at.trim()
-      ? st.last_checked_at.trim()
-      : null;
+  const checkedRaw =
+    (typeof st.last_checked_at === "string" && st.last_checked_at.trim()) ||
+    (typeof st.checked_at === "string" && st.checked_at.trim()) ||
+    "";
+  const lastCheckedAt = checkedRaw || null;
   const lastError =
     typeof st.last_error === "string" && st.last_error.trim() ? st.last_error.trim() : null;
-  const inContainer = Boolean(meta?.in_container);
+  const runtimeModeRaw =
+    (typeof st.runtime_mode === "string" && st.runtime_mode.trim()) ||
+    (typeof meta?.runtime_mode === "string" && meta.runtime_mode.trim()) ||
+    "";
+  const runtimeMode = runtimeModeRaw || (meta?.in_container ? "Container" : "Host Service");
+  const inContainer =
+    Boolean(meta?.in_container) ||
+    runtimeMode === "Container" ||
+    runtimeMode === "Unprivileged LXC";
+  const explicitWritable =
+    typeof st.self_update_writable === "boolean" ? st.self_update_writable : null;
   const selfUpdateSupported =
-    !inContainer && (meta ? meta.self_update_supported !== false : true);
+    explicitWritable !== null
+      ? explicitWritable
+      : !inContainer && (meta ? meta.self_update_supported !== false : true);
+  const releaseUrl = sanitizeAdvisoryUrl(st.release_url ?? meta?.release_url ?? null);
+  const upgradeCommand =
+    (typeof st.upgrade_command === "string" && st.upgrade_command.trim()) ||
+    "pve-panel self-update --yes && systemctl restart pve-panel";
 
   let statusKey = "up-to-date";
   let statusVariant = "ok";
@@ -746,12 +765,41 @@ export function formatUpdateStatusSummary(metaOrUpdate = null) {
     advisoryNotesSummary,
     lastCheckedAt,
     lastError,
+    runtimeMode,
     inContainer,
     selfUpdateSupported,
+    selfUpdateWritable: selfUpdateSupported,
+    releaseUrl,
+    upgradeCommand,
     statusKey,
     statusVariant,
     statusText,
   };
+}
+
+export const UPDATE_SNOOZE_STORAGE_KEY = "pve_panel_snoozed_update_version";
+
+export function getSnoozedUpdateVersion() {
+  const raw = safeStorageGet(UPDATE_SNOOZE_STORAGE_KEY);
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/^v/i, "");
+  return trimmed || null;
+}
+
+export function isUpdateVersionSnoozed(version) {
+  const v = String(version || "").trim().replace(/^v/i, "");
+  if (!v) return false;
+  return getSnoozedUpdateVersion() === v;
+}
+
+export function snoozeUpdateVersion(version) {
+  const v = String(version || "").trim().replace(/^v/i, "");
+  if (!v) return false;
+  return safeStorageSet(UPDATE_SNOOZE_STORAGE_KEY, v);
+}
+
+export function clearUpdateSnooze() {
+  return safeStorageRemove(UPDATE_SNOOZE_STORAGE_KEY);
 }
 
 /**
