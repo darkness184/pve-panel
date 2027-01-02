@@ -45,7 +45,7 @@ jobs:
           rustup component add rustfmt clippy
 
       - name: Cache Cargo artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -90,7 +90,7 @@ jobs:
           rustup component add clippy
 
       - name: Cache Cargo artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -101,7 +101,7 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Setup Node.js for JS/CDP QA harness
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -133,7 +133,7 @@ jobs:
           git checkout --detach FETCH_HEAD
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 

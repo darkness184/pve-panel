@@ -83,7 +83,7 @@ jobs:
           rustup target add "${TARGET}"
 
       - name: Cache Cargo artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -157,7 +157,7 @@ jobs:
           file "dist/${ASSET_NAME}"
 
       - name: Upload release binary artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: binary-${{ matrix.target }}
           path: dist/${{ matrix.asset_name }}
@@ -200,7 +200,7 @@ jobs:
           git checkout --detach FETCH_HEAD
 
       - name: Download built release binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: release-assets
@@ -238,7 +238,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Upload SHA256SUMS manifest artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-sha256sums
           path: release-assets/SHA256SUMS
